@@ -1,0 +1,40 @@
+# 复现基线
+
+在独立的 uv 环境中使用 vLLM-Omni `43bb649b6`，安装 vLLM 0.34.0、PyTorch 2.14.0+cu130 和 SM120 SageAttention3。配置 Omni 文档中的 cuDNN 9.25.1 运行时。SageAttention3 使用源码提交 `d1a57a5`，本次构建把编译标准改为 C++20 以适配 PyTorch 2.14。以下命令使用新版官方 CLI 的按角色 attention 配置，等效于实验 launcher 注入的配置。
+
+从 vLLM-Omni 源码根目录运行。将 `MODEL` 和 GPU 编号改为本机的真实路径和空闲卡。两个运行使用相同 GPU 组。
+
+```bash
+MODEL=/path/to/Wan2.2-T2V-A14B-Diffusers
+export CUDA_VISIBLE_DEVICES=0,1,2,3
+export VLLM_OMNI_DLO_DP_WAVE_TIMEOUT=1800
+cudnn_lib="$PWD/.venv/omni-cudnn-runtime/nvidia/cudnn/lib"
+export LD_PRELOAD="$cudnn_lib/libcudnn.so.9${LD_PRELOAD:+:$LD_PRELOAD}"
+export LD_LIBRARY_PATH="$cudnn_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+run() {
+  uv run --no-sync python examples/offline_inference/text_to_video/text_to_video.py \
+    --model "$MODEL" \
+    --prompt "Two anthropomorphic cats in comfy boxing gear and bright gloves fight intensely on a spotlighted stage." \
+    --negative-prompt "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走" \
+    --height 720 --width 1280 --num-frames 81 --fps 16 \
+    --num-inference-steps 40 --flow-shift 5.0 --boundary-ratio 0.875 \
+    --guidance-scale 4 --guidance-scale-high 3 --seed 42 \
+    --ulysses-degree 4 --tensor-parallel-size 1 --ring-degree 1 --enforce-eager \
+    --diffusion-attention-config "$1" --output "$2"
+}
+
+run '{"default":{"backend":"CUDNN_ATTN"}}' bf16.mp4
+run '{"default":{"backend":"CUDNN_ATTN"},"per_role":{"self":{"backend":"SAGE_ATTN_3"}}}' sage3.mp4
+
+ffmpeg -i bf16.mp4 -i sage3.mp4 \
+  -filter_complex '[0:v][1:v]hstack=inputs=2:shortest=1[v]' \
+  -map '[v]' -an -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart side-by-side.mp4
+```
+
+## 运行日志指标摘录
+
+| 实验 | Self backend | Cross backend | Total generation time (s) | Worker peak GPU memory, reserved (MiB) |
+|---|---|---|---:|---:|
+| BF16 | CUDNN_ATTN | CUDNN_ATTN | 1014.1703 | 81624.00 |
+| SAGE3 | SAGE_ATTN_3 | CUDNN_ATTN | 705.6359 | 81624.00 |
