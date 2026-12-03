@@ -27,7 +27,7 @@ vLLM-Omni 按角色选择 attention backend，把 Wan 的 self-attention 交给�
 
 ## 视频对照
 
-从左到右依次为 **BF16 cuDNN · 原生 SAGE3 NVFP4（UE4M3） · Triton SAGE3（UE5M3）**。下方是三路同步循环预览，点击可以打开完整 MP4。
+从左到右依次为 **BF16 cuDNN · 原生 SAGE3 NVFP4（UE4M3） · Triton SAGE3（UE5M3）**。每列顶部标有组别。下方是三路同步循环预览，点击可以打开完整 MP4。
 
 [![拳击猫三路动态对照。从左到右为 BF16、SAGE3 UE4M3、Triton SAGE3 UE5M3。](media/three-way-preview.gif)](media/three-way.mp4)
 
