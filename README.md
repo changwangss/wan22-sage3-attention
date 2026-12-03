@@ -2,7 +2,13 @@
 
 在 Wan2.2 A14B 文生视频中，只将 self-attention 从 BF16 cuDNN 切到 SAGE3 NVFP4。本次拳击猫配对样本的**生成耗时从 16 分 54 秒降到 11 分 46 秒，缩短 30.4%**。抽看的三个对应帧保留了相近的构图和动作阶段，能看出服装、面部花纹和出拳姿势的变化。是否存在稳定的画质差异，还需要跨场景和 seed 验证。
 
-## 视频对照
+## Triton UE5M3 实验
+
+同一套四卡配置和 seed 42 下，Triton UE5M3 单次生成耗时 **1059.37 秒**，BF16 为 **1014.17 秒**，原生 Sage3 UE4M3 为 **705.64 秒**。Triton 路径对 Q、K、P、V 使用 E2M1 / UE5M3 量化，矩阵乘法使用 BF16 Tensor Core。视频可用于观察这一组样本的构图、角色和动作差异。
+
+[BF16 与 UE5M3 同步视频](media/boxing-cats-bf16-vs-sage3-e5m3-seed-42.mp4) · [UE4M3 与 UE5M3 同步视频](media/boxing-cats-sage3-e4m3-vs-e5m3-seed-42.mp4) · [结果与正确性验证](e5m3.md)
+
+## 基线视频对照
 
 **左：BF16 cuDNN · 右：SAGE3 self-only。** 下图从上到下是第 1、41、81 帧。点击图片观看同步视频。
 
