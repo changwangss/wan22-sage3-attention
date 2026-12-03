@@ -54,13 +54,6 @@
 
 [样本记录、生成耗时与视频校验值](data/vbench-0000-0004.json)
 
-## 现场讲解顺序
-
-1. 播放三路同步视频，按从左到右的顺序介绍三组，留意交手时机和遮挡前后的角色一致性。
-2. 说明三组共用 checkpoint、初始噪声、采样、并行和 VAE 配置，变化集中在 self-attention。
-3. 展示生成耗时和峰值保留显存，指出原生 SAGE3 使用 FP4 矩阵乘法，Triton UE5M3 使用 BF16 Tensor Core。
-4. 回到首中末帧，指出服装和动作的变化，并把画质观察限定在这组拳击猫样本。
-
 [复现命令与原始指标摘录](reproduce.md)
 
 [拳击猫生成指标 CSV](data/boxing-cats.csv) · [Attention kernel 耗时 CSV](data/attention-kernel.csv)
