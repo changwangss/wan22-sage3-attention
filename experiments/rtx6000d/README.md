@@ -4,13 +4,13 @@
 
 ## 视频对照
 
-从左到右依次为 **BF16 cuDNN · 原生 SAGE3 NVFP4（UE4M3） · Triton SAGE3（UE5M3）**。下图从上到下是第 1、41、81 帧。点击图片观看三路同步视频。
+从左到右依次为 **BF16 cuDNN · 原生 SAGE3 NVFP4（UE4M3） · Triton SAGE3（UE5M3）**。下方是三路同步循环预览，点击可以打开完整 MP4。
 
-[![拳击猫首、中、末帧对照。从左到右为 BF16、SAGE3 UE4M3、Triton SAGE3 UE5M3。](media/frames-three-way.jpg)](media/three-way.mp4)
+[![拳击猫三路动态对照。从左到右为 BF16、SAGE3 UE4M3、Triton SAGE3 UE5M3。](media/three-way-preview.gif)](media/three-way.mp4)
 
-[三路同步视频](media/three-way.mp4) · [BF16 原片](media/bf16.mp4) · [SAGE3 UE4M3 原片](media/sage3.mp4) · [Triton UE5M3 原片](media/boxing-cats-sage3-e5m3-tuned-seed-42-B.mp4)
+[三路同步 MP4](media/three-way.mp4) · [第 1、41、81 帧截图](media/frames-three-way.jpg) · [BF16 原片](media/bf16.mp4) · [SAGE3 UE4M3 原片](media/sage3.mp4) · [Triton UE5M3 原片](media/boxing-cats-sage3-e5m3-tuned-seed-42-B.mp4)
 
-比较时先看两只猫靠近、交手后分开的过程，再看遮挡前后的角色一致性、红蓝拳套和毛发是否闪烁。抽帧适合定位差异，动作连贯性应在同步视频里判断。
+比较时先看两只猫靠近、交手后分开的过程，再看遮挡前后的角色一致性、红蓝拳套和毛发是否闪烁。GIF 用于预览动作。检查毛发、颜色和纹理时请打开完整 MP4。
 
 ## 生成结果
 
