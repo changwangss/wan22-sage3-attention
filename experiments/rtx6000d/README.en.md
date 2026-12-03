@@ -30,7 +30,7 @@ The archived preview shows **BF16 cuDNN, native SAGE3 NVFP4, and Triton SAGE3 NV
 
 [Full MP4](media/three-way.mp4) · [Frames 1, 41, and 81](media/frames-three-way.jpg)
 
-The Block 32 run used the same prompt and sampling settings on GPUs 4–7. A diffusion worker exited after step 12 of 40, and the runner reported `Executor shut down`. The run produced no completed video or end-to-end metrics. A GPU smoke test ran at head dimensions 64 and 128 with 129 query tokens and 193 KV tokens.
+The Block 32 run used the same prompt and sampling settings on GPUs 4–7. The run was deliberately stopped after step 12 of 40 to free the GPUs for another user. The completed video and end-to-end metrics are pending a rerun. A GPU smoke test ran at head dimensions 64 and 128 with 129 query tokens and 193 KV tokens.
 
 | Metric | BF16 cuDNN | Native SAGE3 NVFP4 | NVFP4+ Block 16 | NVFP4+ Block 32 |
 |---|---:|---:|---:|---:|

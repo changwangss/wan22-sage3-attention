@@ -32,7 +32,7 @@
 
 比较时先看两只猫靠近、交手后分开的过程，再看遮挡前后的角色一致性、红蓝拳套和毛发是否闪烁。GIF 用于预览动作。检查毛发、颜色和纹理时请打开完整 MP4。
 
-Block 32 复用同一 prompt 和采样配置，在 GPU 4–7 推进到 12/40 步后，diffusion worker 退出，runner 报告 `Executor shut down`。本次没有得到完整视频或生成指标。Block 32 已在 head dimension 64 和 128、Q 长度 129、KV 长度 193 的小张量上通过 GPU 运行检查。
+Block 32 复用同一 prompt 和采样配置，在 GPU 4–7 推进到 12/40 步后，为让出 GPU 主动停止。完整视频和生成指标待补。Block 32 已在 head dimension 64 和 128、Q 长度 129、KV 长度 193 的小张量上通过 GPU 运行检查。
 
 ## 生成结果
 
