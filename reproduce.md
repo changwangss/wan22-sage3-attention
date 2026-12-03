@@ -33,9 +33,9 @@ run bf16.mp4 "$example" --diffusion-attention-config '{"default":{"backend":"CUD
 run sage3.mp4 "$example" --diffusion-attention-config '{"default":{"backend":"CUDNN_ATTN"},"per_role":{"self":{"backend":"SAGE_ATTN_3"}}}'
 run sage3-e5m3.mp4 "$REPORT/src/run_sage3_e5m3.py" "$example"
 
-ffmpeg -i bf16.mp4 -i sage3.mp4 \
-  -filter_complex '[0:v][1:v]hstack=inputs=2:shortest=1[v]' \
-  -map '[v]' -an -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart side-by-side.mp4
+ffmpeg -i bf16.mp4 -i sage3.mp4 -i sage3-e5m3.mp4 \
+  -filter_complex '[0:v][1:v][2:v]hstack=inputs=3:shortest=1[v]' \
+  -map '[v]' -an -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart three-way.mp4
 ```
 
 UE5M3 launcher 会在每个 Omni worker 中将 self-attention 使用的 Sage3 入口替换为 Triton 实现。启动日志应显示 `SAGE_ATTN_3 override: Triton E2M1/UE5M3 with BF16 matmuls`。

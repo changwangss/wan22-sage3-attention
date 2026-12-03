@@ -1,39 +1,35 @@
-# Wan2.2 T2V 的 SAGE3 Self-Attention 基线
+# Wan2.2 T2V 的 SAGE3 Self-Attention 实验报告
 
-在 Wan2.2 A14B 文生视频中，只将 self-attention 从 BF16 cuDNN 切到 SAGE3 NVFP4。本次拳击猫配对样本的**生成耗时从 16 分 54 秒降到 11 分 46 秒，缩短 30.4%**。抽看的三个对应帧保留了相近的构图和动作阶段，能看出服装、面部花纹和出拳姿势的变化。是否存在稳定的画质差异，还需要跨场景和 seed 验证。
+用同一套四卡配置和 seed 42 生成拳击猫视频，对比 BF16 cuDNN、原生 SAGE3 NVFP4（UE4M3）和 Triton SAGE3（E2M1 / UE5M3）三种 self-attention 路径。**原生 SAGE3 比 BF16 缩短 30.4% 的生成时间，Triton UE5M3 比 BF16 多耗时 4.5%。** 三组视频都呈现两只猫靠近、交手、分开的过程，服装细节、面部花纹和出拳时机有所变化。画质观察限于这一个 prompt 和 seed。
 
-## Triton UE5M3 实验
+## 视频对照
 
-同一套四卡配置和 seed 42 下，Triton UE5M3 单次生成耗时 **1059.37 秒**，BF16 为 **1014.17 秒**，原生 Sage3 UE4M3 为 **705.64 秒**。Triton 路径对 Q、K、P、V 使用 E2M1 / UE5M3 量化，矩阵乘法使用 BF16 Tensor Core。视频可用于观察这一组样本的构图、角色和动作差异。
+从左到右依次为 **BF16 cuDNN · 原生 SAGE3 NVFP4（UE4M3） · Triton SAGE3（UE5M3）**。下图从上到下是第 1、41、81 帧。点击图片观看三路同步视频。
 
-[BF16 与 UE5M3 同步视频](media/boxing-cats-bf16-vs-sage3-e5m3-seed-42.mp4) · [UE4M3 与 UE5M3 同步视频](media/boxing-cats-sage3-e4m3-vs-e5m3-seed-42.mp4) · [结果与正确性验证](e5m3.md)
+[![拳击猫首、中、末帧对照。从左到右为 BF16、SAGE3 UE4M3、Triton SAGE3 UE5M3。](media/frames-three-way.jpg)](media/three-way.mp4)
 
-## 基线视频对照
-
-**左：BF16 cuDNN · 右：SAGE3 self-only。** 下图从上到下是第 1、41、81 帧。点击图片观看同步视频。
-
-[![拳击猫首、中、末帧对照。左侧 BF16，右侧 SAGE3。](media/frames.jpg)](media/side-by-side.mp4)
-
-[同步视频](media/side-by-side.mp4) · [BF16 原片](media/bf16.mp4) · [SAGE3 原片](media/sage3.mp4)
+[三路同步视频](media/three-way.mp4) · [BF16 原片](media/bf16.mp4) · [SAGE3 UE4M3 原片](media/sage3.mp4) · [Triton UE5M3 原片](media/boxing-cats-sage3-e5m3-tuned-seed-42-B.mp4)
 
 比较时先看两只猫靠近、交手后分开的过程，再看遮挡前后的角色一致性、红蓝拳套和毛发是否闪烁。抽帧适合定位差异，动作连贯性应在同步视频里判断。
 
 ## 生成结果
 
-| 指标 | BF16 基线 | SAGE3 self-only |
-|---|---:|---:|
-| Self-attention | BF16 cuDNN | SAGE3 NVFP4 |
-| Cross-attention | BF16 cuDNN | BF16 cuDNN |
-| 单次生成耗时 | 1014.17 s | 705.64 s |
-| 日志报告的 worker 峰值保留显存 | 79.71 GiB | 79.71 GiB |
+| 指标 | BF16 基线 | 原生 SAGE3 NVFP4（UE4M3） | Triton SAGE3（UE5M3） |
+|---|---:|---:|---:|
+| Self-attention | BF16 cuDNN | E2M1 / UE4M3 | E2M1 / UE5M3 |
+| Self-attention 矩阵乘法 | BF16 | SM120 原生 FP4 | BF16 Tensor Core，FP32 累加 |
+| Cross-attention | BF16 cuDNN | BF16 cuDNN | BF16 cuDNN |
+| 单次生成耗时 | 1014.17 s | 705.64 s | 1059.37 s |
+| 相对 BF16 耗时变化 | 基准 | −30.4% | +4.5% |
+| 日志报告的 worker 峰值保留显存 | 79.71 GiB | 79.71 GiB | 79.71 GiB |
 
-生成阶段耗时来自 runner 的 `Total generation time`，不含模型初始化和左右视频合成。本次在同一批四张 RTX 6000D 上串行各运行一次，实测减少 308.53 秒，对应 1.44× 生成速度。峰值是 worker 日志的 CUDA allocator 保留量。
+生成耗时来自 runner 的 `Total generation time`，计时范围为模型初始化之后的视频生成流程。每个条件运行一次。峰值显存是 worker 日志的 CUDA allocator 保留量。两种 SAGE3 路径的 scale 格式和矩阵乘法实现均有差异，表中耗时比较的是完整的 self-attention 实现。 [Triton 量化验证和 kernel 耗时](e5m3.md)
 
 ## 固定实验配置
 
 | 项目 | 设置 |
 |---|---|
-| Checkpoint | `Wan-AI/Wan2.2-T2V-A14B-Diffusers`，两组共用同一份本地文件 |
+| Checkpoint | `Wan-AI/Wan2.2-T2V-A14B-Diffusers`，三组共用同一份本地文件 |
 | 采样 | 1280×720，81 帧，16 fps，40 步，seed 42 |
 | Scheduler | `flow_shift=5.0`，`boundary_ratio=0.875` |
 | CFG | 高噪声 expert 4.0，低噪声 expert 3.0 |
@@ -42,13 +38,13 @@
 | 执行 | Eager，关闭 Cache-DiT，关闭 CPU offload |
 | 软件 | vLLM-Omni `43bb649b6`，vLLM 0.34.0，PyTorch 2.14.0+cu130，cuDNN 9.25.1，SageAttention3 `d1a57a5` |
 
-这套基线采用 vLLM-Omni 的 Wan 默认采样 shift 和 VAE 配置。正负 prompt 与官方拳击猫示例对齐。两组以同一 seed 生成初始噪声。 [Wan model card](https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B-Diffusers) · [Omni 源码版本](https://github.com/vllm-project/vllm-omni/tree/43bb649b6b1f51e10118d15d9cdfe21375efe095)
+这套基线采用 vLLM-Omni 的 Wan 默认采样 shift 和 VAE 配置。正负 prompt 与官方拳击猫示例对齐。三组以同一 seed 生成初始噪声。 [Wan model card](https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B-Diffusers) · [Omni 源码版本](https://github.com/vllm-project/vllm-omni/tree/43bb649b6b1f51e10118d15d9cdfe21375efe095)
 
 ## 现场讲解顺序
 
-1. 播放同步视频，说明左侧是同一运行环境下的 BF16 基线。
-2. 指出本轮唯一实验变量是 self-attention backend，说明两组都使用同一个 T2V checkpoint。
-3. 展示耗时与峰值显存，说明本次测试的收益主要体现在生成时间。
-4. 回到视频看动作与角色一致性。下一轮累计多个场景和 seed，再对画质做成对盲评。
+1. 播放三路同步视频，按从左到右的顺序介绍三组，留意交手时机和遮挡前后的角色一致性。
+2. 说明三组共用 checkpoint、初始噪声、采样、并行和 VAE 配置，变化集中在 self-attention。
+3. 展示生成耗时和峰值保留显存，指出原生 SAGE3 使用 FP4 矩阵乘法，Triton UE5M3 使用 BF16 Tensor Core。
+4. 回到首中末帧，指出服装和动作的变化，并把画质观察限定在这组拳击猫样本。
 
 [复现命令与原始指标摘录](reproduce.md)
