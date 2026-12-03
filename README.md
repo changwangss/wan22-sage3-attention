@@ -6,7 +6,7 @@
 
 | 实验平台 | 报告 |
 |---|---|
-| RTX 6000D | [三路视频、生成耗时、环境和 VBench 样本](experiments/rtx6000d/README.md) · [English](experiments/rtx6000d/README.en.md) |
+| RTX 6000D | [四路视频、生成耗时、环境和 VBench 样本](experiments/rtx6000d/README.md) · [English](experiments/rtx6000d/README.en.md) |
 
 ## 实验路线
 
@@ -41,5 +41,5 @@
 ## 结果如何展示
 
 - **实现表回答区别。** 横向列出原生 NVFP4、NVFP4+ Block 16 和 Block 32。纵向固定比较 block size、scale 格式、整张量 global scale、P 外层系数、HMT、Q/K/V smoothing 和两次 MMA 的精度。
-- **同步视频展示画面。** 主报告放三种 Sage3 实现的同步对照，另给 Block 16 ↔ Block 32 的两路直对比和 BF16 参照。每列打标签，首、中、末三帧使用相同帧号。GIF 用来预览动作，MP4 用来查看毛发、服装纹理和遮挡前后的角色一致性。
+- **同步视频展示画面。** 主报告用四宫格同步展示 BF16 和三种 Sage3 实现，另给 Block 16 ↔ Block 32 的两路直对比。每组打标签，首、中、末三帧按同一帧号横排。GIF 用来预览动作，MP4 用来查看毛发、服装纹理和遮挡前后的角色一致性。
 - **数值表展示性能。** 端到端耗时和显存放主表，kernel 耗时和数值误差放详细数据。VBench 样本按编号逐行链接。单个 prompt 和 seed 的观察描述这段视频，跨样本结论留给成对样本集。

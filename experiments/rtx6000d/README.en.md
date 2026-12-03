@@ -24,13 +24,17 @@ The standard NVFP4 recipe computes a tensor-wise FP32 dequantization scale as `t
 
 ## Boxing cats video comparison
 
-The labeled preview shows **native SAGE3 NVFP4, Triton NVFP4+ Block 16, and Triton NVFP4+ Block 32** from left to right. Click it for the full MP4.
+The 2×2 view shows all four runs in sync. The top row is **BF16 cuDNN and native SAGE3 NVFP4 (UE4M3)**. The bottom row is **Triton UE5M3 Block 16 and Block 32**. Click the preview for the full 16 fps MP4.
 
-[![Synchronized comparison of native SAGE3, Block 16 and Block 32](media/sage3-three-way-preview.gif)](media/sage3-three-way.mp4)
+[![Four synchronized runs, BF16 and native Sage3 on top, Triton Block 16 and Block 32 on the bottom](media/four-way-preview.gif)](media/four-way.mp4)
 
-[Full three-way MP4](media/sage3-three-way.mp4) · [Frames 1, 41, and 81](media/frames-sage3-three-way.jpg) · [BF16 reference comparison](media/three-way.mp4) · [Block 32 original video](media/boxing-cats-ue5m3-block32.mp4)
+The stills show **frames 1, 41, and 81** from top to bottom. Each row orders the variants **BF16, native SAGE3, Block 16, and Block 32** from left to right.
 
-The three corresponding frames show similar stage framing and phases of the fight. The blue-gloved cat wears red shorts in Block 16 and white shorts with red trim in Block 32. The position of the red glove also differs in the last frame. These observations apply to one prompt and seed.
+[![Four columns compare BF16, native Sage3, Block 16 and Block 32 for three matching frames](media/frames-four-way.jpg)](media/frames-four-way.jpg)
+
+[Full four-way MP4](media/four-way.mp4) · [Three Sage3 variants](media/sage3-three-way.mp4) · [Block 32 original video](media/boxing-cats-ue5m3-block32.mp4)
+
+In the direct Block 16 vs. Block 32 comparison, the three corresponding frames show similar stage framing and phases of the fight. The blue-gloved cat wears red shorts in Block 16 and white shorts with red trim in Block 32. The position of the red glove also differs in the last frame. These observations apply to one prompt and seed.
 
 [Block 16 vs. Block 32 MP4](media/ue5m3-block16-vs-block32.mp4) · [Side-by-side frames](media/frames-ue5m3-block16-vs-block32.jpg)
 

@@ -24,11 +24,15 @@
 
 ## 视频对照
 
-从左到右为 **原生 SAGE3 NVFP4（UE4M3） · Triton NVFP4+ Block 16 · Triton NVFP4+ Block 32**。点击循环预览可打开带标签的完整 MP4。
+四路视频用 2×2 同步布局。上排为 **BF16 cuDNN、原生 SAGE3 NVFP4（UE4M3）**，下排为 **Triton UE5M3 Block 16、Block 32**。点击循环预览可打开 16 fps 完整 MP4。
 
-[![拳击猫三路动态对照，原生 SAGE3、Block 16 和 Block 32](media/sage3-three-way-preview.gif)](media/sage3-three-way.mp4)
+[![拳击猫四路同步预览，上排 BF16 和原生 Sage3，下排 Triton Block 16 和 Block 32](media/four-way-preview.gif)](media/four-way.mp4)
 
-[三路同步 MP4](media/sage3-three-way.mp4) · [第 1、41、81 帧](media/frames-sage3-three-way.jpg) · [BF16 基线对照](media/three-way.mp4) · [Block 32 原片](media/boxing-cats-ue5m3-block32.mp4)
+分帧图每行是同一时刻，从上到下为第 **1、41、81 帧**，从左到右为 **BF16、原生 SAGE3、Block 16、Block 32**。
+
+[![四列三行的帧对照，列为 BF16、原生 Sage3、Block 16、Block 32](media/frames-four-way.jpg)](media/frames-four-way.jpg)
+
+[四路同步 MP4](media/four-way.mp4) · [三种 Sage3 同步 MP4](media/sage3-three-way.mp4) · [Block 32 原片](media/boxing-cats-ue5m3-block32.mp4)
 
 在两路直对比里，三张对应帧的舞台构图和交手阶段相近。戴蓝拳套的猫在 Block 16 中穿红短裤，在 Block 32 中穿白底红边短裤。末帧两组红拳套的位置也有差别。画质观察限于这一个 prompt 和 seed。
 
