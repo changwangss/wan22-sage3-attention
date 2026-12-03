@@ -1,0 +1,4 @@
+variant,self_attention,cross_attention,generation_seconds,worker_peak_reserved_mib
+bf16,CUDNN_ATTN,CUDNN_ATTN,1014.1703,81624.00
+sage3_ue4m3,SAGE_ATTN_3,CUDNN_ATTN,705.6359,81624.00
+triton_ue5m3,Triton_E2M1_UE5M3,CUDNN_ATTN,1059.3737,81624.00

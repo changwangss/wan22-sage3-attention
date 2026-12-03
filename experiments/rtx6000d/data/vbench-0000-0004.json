@@ -1,0 +1,266 @@
+{
+  "jobs": [
+    {
+      "index": 0,
+      "prompt": "a person swimming in ocean",
+      "filename": "0000.mp4",
+      "width": 1280,
+      "height": 720,
+      "group": "subject_consistency"
+    },
+    {
+      "index": 1,
+      "prompt": "a person giving a presentation to a room full of colleagues",
+      "filename": "0001.mp4",
+      "width": 1280,
+      "height": 720,
+      "group": "subject_consistency"
+    },
+    {
+      "index": 2,
+      "prompt": "a person washing the dishes",
+      "filename": "0002.mp4",
+      "width": 1280,
+      "height": 720,
+      "group": "subject_consistency"
+    },
+    {
+      "index": 3,
+      "prompt": "a person eating a burger",
+      "filename": "0003.mp4",
+      "width": 1280,
+      "height": 720,
+      "group": "subject_consistency"
+    },
+    {
+      "index": 4,
+      "prompt": "a person walking in the snowstorm",
+      "filename": "0004.mp4",
+      "width": 1280,
+      "height": 720,
+      "group": "subject_consistency"
+    }
+  ],
+  "completed_runs": [
+    {
+      "variant": "bf16",
+      "job": {
+        "index": 0,
+        "prompt": "a person swimming in ocean",
+        "filename": "0000.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "c63e20d609127a4acbf210acb78f4b92b023944f6abe1c9f8999e13bcd93533b",
+      "configuration_sha256": "302e4d1509555d4be69e28ad82ab649a7ed182cfff07d3aaa403885a99810181",
+      "video_sha256": "703ba8769209e8c058008b438f4c9e1b77255e1ee49ac5b8ada18408a9b9040f",
+      "size_bytes": 2989541,
+      "gpu": {
+        "visible_devices": "0,1,2,3",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "0,1,2,3",
+      "elapsed_seconds": 1093.9302773480304,
+      "finished_at": "2026-12-01T06:58:31.391079+00:00"
+    },
+    {
+      "variant": "sage3",
+      "job": {
+        "index": 0,
+        "prompt": "a person swimming in ocean",
+        "filename": "0000.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "fadf6b2db71c4d3a270dc84f4fe5a79923f7356d4e044ce877d7b9a87943b113",
+      "configuration_sha256": "9656aa0497c0d4aac7e15e16ea261b4c8577159b8feb98e9bcd75d7024712865",
+      "video_sha256": "63dc9d9dac41fc5b6720bff96cff13d759589d7d05a5cb3f3b788b88643bb074",
+      "size_bytes": 3064912,
+      "gpu": {
+        "visible_devices": "4,5,6,7",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "4,5,6,7",
+      "elapsed_seconds": 786.5458700596355,
+      "finished_at": "2026-12-01T06:53:24.006867+00:00"
+    },
+    {
+      "variant": "bf16",
+      "job": {
+        "index": 1,
+        "prompt": "a person giving a presentation to a room full of colleagues",
+        "filename": "0001.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "c5c33ce79bab58f5aa039f1de9cabb71ec9f22ef05c99aa53e0859ce9155adde",
+      "configuration_sha256": "302e4d1509555d4be69e28ad82ab649a7ed182cfff07d3aaa403885a99810181",
+      "video_sha256": "cf1b6fc9d6e9900a982c2c1dcd7a4bdd8e66a9cc3be1ea2ffa5b90e436ba03e9",
+      "size_bytes": 622807,
+      "gpu": {
+        "visible_devices": "0,1,2,3",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "0,1,2,3",
+      "elapsed_seconds": 1002.9390268442221,
+      "finished_at": "2026-12-01T07:15:14.331251+00:00"
+    },
+    {
+      "variant": "sage3",
+      "job": {
+        "index": 1,
+        "prompt": "a person giving a presentation to a room full of colleagues",
+        "filename": "0001.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "30a594aad29b49d04d8afe737bfb79eba0e1434795e1a042ddd69c5133508bf0",
+      "configuration_sha256": "9656aa0497c0d4aac7e15e16ea261b4c8577159b8feb98e9bcd75d7024712865",
+      "video_sha256": "ee5b5b214a811ab6991c6ebaf3f6a81768f3f14449a573beadd9c6e46d95128d",
+      "size_bytes": 970886,
+      "gpu": {
+        "visible_devices": "4,5,6,7",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "4,5,6,7",
+      "elapsed_seconds": 695.6404710491188,
+      "finished_at": "2026-12-01T07:04:59.648484+00:00"
+    },
+    {
+      "variant": "bf16",
+      "job": {
+        "index": 2,
+        "prompt": "a person washing the dishes",
+        "filename": "0002.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "6b894ad13d935841288fb4cb9eec61198a04b0a98a8fc1b9d131afe9673d5d90",
+      "configuration_sha256": "302e4d1509555d4be69e28ad82ab649a7ed182cfff07d3aaa403885a99810181",
+      "video_sha256": "e39a527353445845134789fbcd6a307067274f31be5240d776a1493fc282b36d",
+      "size_bytes": 836631,
+      "gpu": {
+        "visible_devices": "0,1,2,3",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "0,1,2,3",
+      "elapsed_seconds": 1002.9433879731223,
+      "finished_at": "2026-12-01T07:31:57.275814+00:00"
+    },
+    {
+      "variant": "sage3",
+      "job": {
+        "index": 2,
+        "prompt": "a person washing the dishes",
+        "filename": "0002.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "e96823cc9844e33c9b8f25393173970769e02517b1ebde2ab5df581bd4c63874",
+      "configuration_sha256": "9656aa0497c0d4aac7e15e16ea261b4c8577159b8feb98e9bcd75d7024712865",
+      "video_sha256": "7416eb9a26a7ac6c3becb17b58b6707e330d148e4c3e1d8e41727ba662cbcf9f",
+      "size_bytes": 1163825,
+      "gpu": {
+        "visible_devices": "4,5,6,7",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "4,5,6,7",
+      "elapsed_seconds": 696.0872177500278,
+      "finished_at": "2026-12-01T07:16:35.736712+00:00"
+    },
+    {
+      "variant": "bf16",
+      "job": {
+        "index": 3,
+        "prompt": "a person eating a burger",
+        "filename": "0003.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "ba957517f4510688b732d1806c821c95abac58e28f56d78026e80aff77fa49ca",
+      "configuration_sha256": "302e4d1509555d4be69e28ad82ab649a7ed182cfff07d3aaa403885a99810181",
+      "video_sha256": "41112cc20115827233f3215b261ac7d912bebdf84cda5c09678837427af43393",
+      "size_bytes": 678440,
+      "gpu": {
+        "visible_devices": "0,1,2,3",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "0,1,2,3",
+      "elapsed_seconds": 1002.9073181180283,
+      "finished_at": "2026-12-01T07:48:40.184340+00:00"
+    },
+    {
+      "variant": "sage3",
+      "job": {
+        "index": 3,
+        "prompt": "a person eating a burger",
+        "filename": "0003.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "02c3ac2c4822add15997ab51f263986f31d3cbdcee3cb3d73187ea4eebd0fb26",
+      "configuration_sha256": "9656aa0497c0d4aac7e15e16ea261b4c8577159b8feb98e9bcd75d7024712865",
+      "video_sha256": "c78e94f926df9c7532c3a3a310a702ca9ac0b234a75937f96fdf2445e1347965",
+      "size_bytes": 1150412,
+      "gpu": {
+        "visible_devices": "4,5,6,7",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "4,5,6,7",
+      "elapsed_seconds": 696.0984184970148,
+      "finished_at": "2026-12-01T07:28:11.836222+00:00"
+    },
+    {
+      "variant": "bf16",
+      "job": {
+        "index": 4,
+        "prompt": "a person walking in the snowstorm",
+        "filename": "0004.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "0f427e32bc2981b9a19536653d5eb35cfb5538641692965f3f8eb865d0c58f88",
+      "configuration_sha256": "302e4d1509555d4be69e28ad82ab649a7ed182cfff07d3aaa403885a99810181",
+      "video_sha256": "5653bace3c0bc247b07566429788fe65f1bccc2bb3ca56a873de31607b6cc0b6",
+      "size_bytes": 742032,
+      "gpu": {
+        "visible_devices": "0,1,2,3",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "0,1,2,3",
+      "elapsed_seconds": 1071.2713335757144,
+      "finished_at": "2026-12-01T08:50:13.470470+00:00"
+    },
+    {
+      "variant": "sage3",
+      "job": {
+        "index": 4,
+        "prompt": "a person walking in the snowstorm",
+        "filename": "0004.mp4",
+        "width": 1280,
+        "height": 720,
+        "group": "subject_consistency"
+      },
+      "fingerprint": "4934ab46bfca969487379c9285cf496d5f36a4d33e4c26162918013fdf637bac",
+      "configuration_sha256": "9656aa0497c0d4aac7e15e16ea261b4c8577159b8feb98e9bcd75d7024712865",
+      "video_sha256": "2c66b7c8fb248b874203628dfec3367de858f0d9ea90f55159fae0bd4e95fbc1",
+      "size_bytes": 785583,
+      "gpu": {
+        "visible_devices": "4,5,6,7",
+        "name": "NVIDIA RTX 6000D"
+      },
+      "physical_gpu": "4,5,6,7",
+      "elapsed_seconds": 696.1322867353447,
+      "finished_at": "2026-12-01T07:39:47.969551+00:00"
+    }
+  ]
+}
