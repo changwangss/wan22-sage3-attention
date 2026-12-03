@@ -1,33 +1,30 @@
 # Wan2.2 T2V 的 SAGE3 Self-Attention 实验报告 · RTX 6000D
 
-用同一套四卡配置和 seed 42 生成拳击猫视频，对比 BF16 cuDNN、原生 SAGE3 NVFP4（UE4M3）和 Triton SAGE3（E2M1 / UE5M3）三种 self-attention 路径。**原生 SAGE3 比 BF16 缩短 30.4% 的生成时间，Triton UE5M3 比 BF16 多耗时 4.5%。** 三组视频都呈现两只猫靠近、交手、分开的过程，服装细节、面部花纹和出拳时机有所变化。画质观察限于这一个 prompt 和 seed。
+[English report](README.en.md) · [SageAttention3 入门图解](../../guides/sageattention3/README.md)
 
-## 原生 SAGE3 如何计算 Attention
+用 Wan2.2 A14B、四卡 Ulysses 和 seed 42 比较三种 Sage3 self-attention 实现，另保留 BF16 cuDNN 作为参照。这里把 **NVFP4+** 用作 **E2M1 数据 + UE5M3 scale** 的实验简称。两个 Triton 版本都通过 QDQ 模拟低精度，矩阵乘法使用 BF16 Tensor Core。 [Intel NVFP4+ 规格示例](https://huggingface.co/intel-ai/Qwen3.5-397B-A17B-NVFP4-E5M3-AutoRound)
 
-vLLM-Omni 按角色选择 attention backend，把 Wan 的 self-attention 交给外部 `sageattn3` 的 Blackwell kernel。这里量化的是运行时 attention 张量。计算顺序是 $QK^\top$、online softmax、$PV$，其中 $P$ 指 tile 内尚未除以完整 softmax 分母的指数值。
+## NVFP4 与 NVFP4+ 实现对比
 
-1. **Q/K 平滑。** 每个 head 的 K 沿序列减去均值。对同一个 query，这在所有 key logits 上引入同一个偏移，softmax 对这个偏移不敏感。Q 则按连续 128 个 query token 减去块均值。主 kernel 在量化后的 $QK^\top$ 上加回 Q 均值与中心化 K 的乘积，再应用 $1/\sqrt{d}$。
-2. **Q/K/V 动态 NVFP4 量化。** 每次 attention 调用，在主 kernel 前以 16 个值为一组，计算 `absmax / 6` 并舍入成 E4M3 block scale，将数据编码为 E2M1。Q、K 沿 head dimension 分组，V 转置后沿序列分组，以匹配 $PV$ 的归约轴。这条 Q/K/V 路径只需要分块 scale。
-3. **P 两级缩放与 FP4 矩阵乘法。** $QK^\top$ 和 $PV$ 都走 Blackwell 原生 FP4 Tensor Core。每算出一个 KV tile 的 logits，online softmax 就更新每个 query 行的运行最大值，并生成相对这个最大值的指数 $P$。实现把 $P$ 的量化范围放大 $448\times6$，再沿 KV 方向每 16 个值计算 E4M3 scale，用 $1/(448\times6)$ 恢复外层尺度。这样能让小的 P block scale 更充分使用 E4M3 的表示范围。量化后的 tile 当场参与 $PV$，完整的 $P$ 矩阵无需写入显存。
+| 对比项 | 原生 SAGE3 NVFP4 | Triton SAGE3 NVFP4+ · Block 16 | Triton SAGE3 NVFP4+ · Block 32 |
+|---|---|---|---|
+| Q/K/P/V 数据格式 | E2M1 | E2M1 | E2M1 |
+| Block scale | UE4M3，最大有限值 448 | UE5M3，最大有限值 114688 | UE5M3，最大有限值 114688 |
+| 每个 scale 覆盖的值 | 16 | 16 | 32 |
+| 整张量 FP32 global scale | 无 | 无 | 无 |
+| P 的外层反量化系数 | 固定 `1 / (448 × 6)` | 固定 `1 / (114688 × 6)` | 固定 `1 / (114688 × 6)` |
+| HMT（Hadamard 矩阵变换） | 无 | 无 | 无 |
+| Q/K smoothing | K 按 head 沿序列中心化，Q 每 128 个 token 中心化，logits 加回 Q 均值补偿 | 同原生 | 同 Block 16 |
+| V smoothing | 无，V 转置后沿序列分组 | 同原生 | 同 Block 16 |
+| Q/K/V 何时量化 | 主 kernel 前，每组实时算 `absmax / 6`，存 packed FP4 和 scale | 同样逐组算 scale，反量化存 BF16 | 同 Block 16，分组大小为 32 |
+| P 何时量化 | Online softmax 内实时更新行最大值，逐 KV tile 做两级缩放并编码 FP4 | 同样逐 tile 更新，P 量化后在 tile 内反量化 | 同 Block 16，P 分组大小为 32 |
+| $QK^\top$ 和 $PV$ | SM120 原生 FP4 MMA | BF16 MMA，FP32 累加 | 同 Block 16 |
 
-标准的整张量 NVFP4 也可以用两层 scale，其外层反量化系数是 `tensor_absmax / (448 * 6)`。上面这条 Sage3 路径的 Q/K/V 使用局部 absmax，P 的动态幅度来自 online softmax 的行最大值和当前 tile 内的分块最大值。 [SageAttention3 论文 §3](https://arxiv.org/abs/2505.11594) · [NVIDIA NVFP4 scaling](https://docs.nvidia.com/deeplearning/transformer-engine/features/low_precision_training/nvfp4/nvfp4.html) · [原生实现](https://github.com/thu-ml/SageAttention/tree/d1a57a5/sageattention3_blackwell)
-
-## Triton SAGE3（E2M1 / UE5M3）如何实现
-
-实验 launcher 替换 Omni 调用的 Sage3 入口，保留 Q/K 平滑和均值修正。UE5M3 用作无符号 block scale，有限最大值为 `114688`。Q/K/V 和 P 仍使用 E2M1 量化值。
-
-| 阶段 | Triton 实现 |
-|---|---|
-| Q/K/V | 每 16 个值动态计算 `UE5M3_round(absmax / 6)`，做 E2M1 量化和反量化，以 BF16 保存 QDQ 结果。 |
-| $QK^\top$ | 用 BF16 Tensor Core 做乘法、FP32 累加，并加回 Q 均值修正项。 |
-| P | 在 online softmax 内，取每一行当前 KV tile 中每 16 个指数值的最大值 $a$。数据用 `E2M1_round(P * 6 / a)`，恢复时乘 `UE5M3_round(a * 114688) / (114688 * 6)`。外层系数 `1 / (114688 * 6)` 固定，行最大值和 block scale 实时更新。 |
-| $PV$ | 将反量化后的 P 转为 BF16，与 QDQ 后的 V 做 BF16 Tensor Core 乘法、FP32 累加。输出使用量化前的 online softmax 分母归一化。 |
-
-这组视频和耗时比较的是两条完整实现，原生路径使用 **E2M1 / UE4M3 + FP4 MMA**，实验路径使用 **E2M1 / UE5M3 QDQ + BF16 MMA**。 [Triton kernel 源码](../../src/sage3_e5m3.py) · [量化验证与 kernel 耗时](e5m3.md)
+标准 NVFP4 recipe 的整张量 FP32 global scale 是 `tensor_absmax / (448 × 6)`。上表的「无」指本次 attention 实现没有这个额外的张量级系数。P 的固定外层系数、在线更新的行最大值和每组 scale 分别处理不同的尺度。HMT 一栏记录本次三条实现，NVIDIA Transformer Engine 的训练 recipe 可另配随机 Hadamard 变换。 [NVIDIA NVFP4 文档](https://docs.nvidia.com/deeplearning/transformer-engine/features/low_precision_training/nvfp4/nvfp4.html) · [SageAttention3 论文](https://arxiv.org/abs/2505.11594) · [Block 16 源码](../../src/sage3_e5m3.py) · [Block 32 分支](https://github.com/changwangss/vllm-omni/tree/triton-sage3-e5m3-block32)
 
 ## 视频对照
 
-从左到右依次为 **BF16 cuDNN · 原生 SAGE3 NVFP4（UE4M3） · Triton SAGE3（UE5M3）**。每列顶部标有组别。下方是三路同步循环预览，点击可以打开完整 MP4。
+已归档预览从左到右为 **BF16 cuDNN · 原生 SAGE3 NVFP4 · Triton SAGE3 NVFP4+ Block 16**。每列顶部标有组别。下方是三路同步循环预览，点击可以打开完整 MP4。
 
 [![拳击猫三路动态对照。从左到右为 BF16、SAGE3 UE4M3、Triton SAGE3 UE5M3。](media/three-way-preview.gif)](media/three-way.mp4)
 
@@ -35,24 +32,26 @@ vLLM-Omni 按角色选择 attention backend，把 Wan 的 self-attention 交给�
 
 比较时先看两只猫靠近、交手后分开的过程，再看遮挡前后的角色一致性、红蓝拳套和毛发是否闪烁。GIF 用于预览动作。检查毛发、颜色和纹理时请打开完整 MP4。
 
+Block 32 复用同一 prompt 和采样配置，在 GPU 4–7 推进到 12/40 步后，diffusion worker 退出，runner 报告 `Executor shut down`。本次没有得到完整视频或生成指标。Block 32 已在 head dimension 64 和 128、Q 长度 129、KV 长度 193 的小张量上通过 GPU 运行检查。
+
 ## 生成结果
 
-| 指标 | BF16 基线 | 原生 SAGE3 NVFP4（UE4M3） | Triton SAGE3（UE5M3） |
-|---|---:|---:|---:|
-| Self-attention | BF16 cuDNN | E2M1 / UE4M3 | E2M1 / UE5M3 |
-| Self-attention 矩阵乘法 | BF16 | SM120 原生 FP4 | BF16 Tensor Core，FP32 累加 |
-| Cross-attention | BF16 cuDNN | BF16 cuDNN | BF16 cuDNN |
-| 单次生成耗时 | 1014.17 s | 705.64 s | 1059.37 s |
-| 相对 BF16 耗时变化 | 基准 | −30.4% | +4.5% |
-| 日志报告的 worker 峰值保留显存 | 79.71 GiB | 79.71 GiB | 79.71 GiB |
+| 指标 | BF16 基线 | 原生 SAGE3 NVFP4（UE4M3） | NVFP4+ Block 16 | NVFP4+ Block 32 |
+|---|---:|---:|---:|---:|
+| Self-attention | BF16 cuDNN | E2M1 / UE4M3 | E2M1 / UE5M3 | E2M1 / UE5M3 |
+| Self-attention 矩阵乘法 | BF16 | SM120 原生 FP4 | BF16 Tensor Core，FP32 累加 | BF16 Tensor Core，FP32 累加 |
+| Cross-attention | BF16 cuDNN | BF16 cuDNN | BF16 cuDNN | BF16 cuDNN |
+| 单次生成耗时 | 1014.17 s | 705.64 s | 1059.37 s | 待归档 |
+| 相对 BF16 耗时变化 | 基准 | −30.4% | +4.5% | 待归档 |
+| 日志报告的 worker 峰值保留显存 | 79.71 GiB | 79.71 GiB | 79.71 GiB | 待归档 |
 
-生成耗时来自 runner 的 `Total generation time`，计时范围为模型初始化之后的视频生成流程。每个条件运行一次。峰值显存是 worker 日志的 CUDA allocator 保留量。两种 SAGE3 路径的 scale 格式和矩阵乘法实现均有差异，表中耗时比较的是完整的 self-attention 实现。 [Triton 量化验证和 kernel 耗时](e5m3.md)
+生成耗时来自 runner 的 `Total generation time`，计时范围为模型初始化之后的视频生成流程。每个条件运行一次。峰值显存是 worker 日志的 CUDA allocator 保留量。原生 SAGE3 与 Triton 的 scale 格式和矩阵乘法精度均有差异。两个 Triton 版本使用相同的量化公式和乘法精度，可以单独对比每个 scale 覆盖多少值。 [Triton 量化验证和 kernel 耗时](e5m3.md)
 
 ## 实验环境和固定配置
 
 | 项目 | 设置 |
 |---|---|
-| Checkpoint | `Wan-AI/Wan2.2-T2V-A14B-Diffusers`，三组共用同一份本地文件 |
+| Checkpoint | `Wan-AI/Wan2.2-T2V-A14B-Diffusers`，各组共用同一份本地文件 |
 | 采样 | 1280×720，81 帧，16 fps，40 步，seed 42 |
 | Scheduler | `flow_shift=5.0`，`boundary_ratio=0.875` |
 | CFG | 高噪声 expert 4.0，低噪声 expert 3.0 |
@@ -61,13 +60,13 @@ vLLM-Omni 按角色选择 attention backend，把 Wan 的 self-attention 交给�
 | 执行 | Eager，关闭 Cache-DiT，关闭 CPU offload |
 | 软件 | vLLM-Omni `43bb649b6`，vLLM 0.34.0，PyTorch 2.14.0+cu130，cuDNN 9.25.1，SageAttention3 `d1a57a5` |
 
-这套基线采用 vLLM-Omni 的 Wan 默认采样 shift 和 VAE 配置。正负 prompt 与官方拳击猫示例对齐。三组以同一 seed 生成初始噪声。 [Wan model card](https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B-Diffusers) · [Omni 源码版本](https://github.com/vllm-project/vllm-omni/tree/43bb649b6b1f51e10118d15d9cdfe21375efe095)
+这套基线采用 vLLM-Omni 的 Wan 默认采样 shift 和 VAE 配置。正负 prompt 与官方拳击猫示例对齐。各组以同一 seed 生成初始噪声。 [Wan model card](https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B-Diffusers) · [Omni 源码版本](https://github.com/vllm-project/vllm-omni/tree/43bb649b6b1f51e10118d15d9cdfe21375efe095)
 
 ## VBench T2V 前五个样本
 
 沿用原实验的 720p、81 帧、40 步和 seed 42，按同一组 prompt 查看三种 self-attention。BF16 使用 GPU 0–3，原生 SAGE3 使用 GPU 4–7，Triton UE5M3 使用 GPU 0–3。此处记录视频生成，VBench 评分未运行。
 
-| 编号 | Prompt | BF16 | 原生 SAGE3 | Triton UE5M3 |
+| 编号 | Prompt | BF16 | 原生 SAGE3 | Triton UE5M3 Block 16 |
 |---|---|---|---|---|
 | 0000 | a person swimming in ocean | [视频](media/vbench/bf16/0000.mp4) | [视频](media/vbench/sage3/0000.mp4) | 待归档 |
 | 0001 | a person giving a presentation to a room full of colleagues | [视频](media/vbench/bf16/0001.mp4) | [视频](media/vbench/sage3/0001.mp4) | 待归档 |

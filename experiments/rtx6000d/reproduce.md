@@ -38,6 +38,15 @@ ffmpeg -i bf16.mp4 -i sage3.mp4 -i sage3-e5m3.mp4 \
   -map '[v]' -an -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart three-way.mp4
 ```
 
+要运行 Block 32，先取实验分支 `triton-sage3-e5m3-block32`（内核提交 `a9da4af`），并将 `BLOCK32` 设为该 checkout 的绝对路径。在已有 Omni uv 环境和同一个 `run` 函数下执行以下命令。
+
+```bash
+BLOCK32=/path/to/vllm-omni-e5m3-block32
+run sage3-e5m3-block32.mp4 "$BLOCK32/benchmarks/diffusion/triton_sage3_e5m3/run_sage3_e5m3.py" "$example"
+```
+
+[Block 32 实验分支](https://github.com/changwangss/vllm-omni/tree/triton-sage3-e5m3-block32)
+
 UE5M3 launcher 会在每个 Omni worker 中将 self-attention 使用的 Sage3 入口替换为 Triton 实现。启动日志应显示 `SAGE_ATTN_3 override: Triton E2M1/UE5M3 with BF16 matmuls`。
 
 ## 运行日志指标摘录
