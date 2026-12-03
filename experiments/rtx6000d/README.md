@@ -24,15 +24,15 @@
 
 ## 视频对照
 
-已归档预览从左到右为 **BF16 cuDNN · 原生 SAGE3 NVFP4 · Triton SAGE3 NVFP4+ Block 16**。每列顶部标有组别。下方是三路同步循环预览，点击可以打开完整 MP4。
+从左到右为 **原生 SAGE3 NVFP4（UE4M3） · Triton NVFP4+ Block 16 · Triton NVFP4+ Block 32**。点击循环预览可打开带标签的完整 MP4。
 
-[![拳击猫三路动态对照。从左到右为 BF16、SAGE3 UE4M3、Triton SAGE3 UE5M3。](media/three-way-preview.gif)](media/three-way.mp4)
+[![拳击猫三路动态对照，原生 SAGE3、Block 16 和 Block 32](media/sage3-three-way-preview.gif)](media/sage3-three-way.mp4)
 
-[三路同步 MP4](media/three-way.mp4) · [第 1、41、81 帧截图](media/frames-three-way.jpg) · [BF16 原片](media/bf16.mp4) · [SAGE3 UE4M3 原片](media/sage3.mp4) · [Triton UE5M3 原片](media/boxing-cats-sage3-e5m3-tuned-seed-42-B.mp4)
+[三路同步 MP4](media/sage3-three-way.mp4) · [第 1、41、81 帧](media/frames-sage3-three-way.jpg) · [BF16 基线对照](media/three-way.mp4) · [Block 32 原片](media/boxing-cats-ue5m3-block32.mp4)
 
-比较时先看两只猫靠近、交手后分开的过程，再看遮挡前后的角色一致性、红蓝拳套和毛发是否闪烁。GIF 用于预览动作。检查毛发、颜色和纹理时请打开完整 MP4。
+在两路直对比里，三张对应帧的舞台构图和交手阶段相近。戴蓝拳套的猫在 Block 16 中穿红短裤，在 Block 32 中穿白底红边短裤。末帧两组红拳套的位置也有差别。画质观察限于这一个 prompt 和 seed。
 
-Block 32 复用同一 prompt 和采样配置，在 GPU 4–7 推进到 12/40 步后，为让出 GPU 主动停止。完整视频和生成指标待补。Block 32 已在 head dimension 64 和 128、Q 长度 129、KV 长度 193 的小张量上通过 GPU 运行检查。
+[左 Block 16、右 Block 32 同步 MP4](media/ue5m3-block16-vs-block32.mp4) · [两路首中末帧](media/frames-ue5m3-block16-vs-block32.jpg)
 
 ## 生成结果
 
@@ -41,11 +41,13 @@ Block 32 复用同一 prompt 和采样配置，在 GPU 4–7 推进到 12/40 步
 | Self-attention | BF16 cuDNN | E2M1 / UE4M3 | E2M1 / UE5M3 | E2M1 / UE5M3 |
 | Self-attention 矩阵乘法 | BF16 | SM120 原生 FP4 | BF16 Tensor Core，FP32 累加 | BF16 Tensor Core，FP32 累加 |
 | Cross-attention | BF16 cuDNN | BF16 cuDNN | BF16 cuDNN | BF16 cuDNN |
-| 单次生成耗时 | 1014.17 s | 705.64 s | 1059.37 s | 待归档 |
-| 相对 BF16 耗时变化 | 基准 | −30.4% | +4.5% | 待归档 |
-| 日志报告的 worker 峰值保留显存 | 79.71 GiB | 79.71 GiB | 79.71 GiB | 待归档 |
+| 单次生成耗时 | 1014.17 s | 705.64 s | 1059.37 s | 1057.72 s |
+| 相对 BF16 耗时变化 | 基准 | −30.4% | +4.5% | +4.3% |
+| 日志报告的 worker 峰值保留显存 | 79.71 GiB | 79.71 GiB | 79.71 GiB | 79.71 GiB |
 
 生成耗时来自 runner 的 `Total generation time`，计时范围为模型初始化之后的视频生成流程。每个条件运行一次。峰值显存是 worker 日志的 CUDA allocator 保留量。原生 SAGE3 与 Triton 的 scale 格式和矩阵乘法精度均有差异。两个 Triton 版本使用相同的量化公式和乘法精度，可以单独对比每个 scale 覆盖多少值。 [Triton 量化验证和 kernel 耗时](e5m3.md)
+
+Block 32 单次比 Block 16 少用 **1.65 秒（0.16%）**，峰值保留显存相同。单次数据不足以判断稳定的速度差异。Block 32 完成记录来自 GPU 4–7 的 seed 42 重跑。
 
 ## 实验环境和固定配置
 
@@ -64,11 +66,11 @@ Block 32 复用同一 prompt 和采样配置，在 GPU 4–7 推进到 12/40 步
 
 ## VBench T2V 前五个样本
 
-沿用原实验的 720p、81 帧、40 步和 seed 42，按同一组 prompt 查看三种 self-attention。BF16 使用 GPU 0–3，原生 SAGE3 使用 GPU 4–7，Triton UE5M3 使用 GPU 0–3。此处记录视频生成，VBench 评分未运行。
+沿用原实验的 720p、81 帧、40 步和 seed 42，按同一组 prompt 查看三种 self-attention。BF16 使用 GPU 0–3，原生 SAGE3 使用 GPU 4–7，Triton UE5M3 使用 GPU 0–3。目前 Block 16 已归档 0000，0001–0004 待补。Block 32 未跑 VBench 视频。此处记录视频生成，VBench 评分未运行。
 
 | 编号 | Prompt | BF16 | 原生 SAGE3 | Triton UE5M3 Block 16 |
 |---|---|---|---|---|
-| 0000 | a person swimming in ocean | [视频](media/vbench/bf16/0000.mp4) | [视频](media/vbench/sage3/0000.mp4) | 待归档 |
+| 0000 | a person swimming in ocean | [视频](media/vbench/bf16/0000.mp4) | [视频](media/vbench/sage3/0000.mp4) | [视频](media/vbench/sage3-e5m3/0000.mp4) |
 | 0001 | a person giving a presentation to a room full of colleagues | [视频](media/vbench/bf16/0001.mp4) | [视频](media/vbench/sage3/0001.mp4) | 待归档 |
 | 0002 | a person washing the dishes | [视频](media/vbench/bf16/0002.mp4) | [视频](media/vbench/sage3/0002.mp4) | 待归档 |
 | 0003 | a person eating a burger | [视频](media/vbench/bf16/0003.mp4) | [视频](media/vbench/sage3/0003.mp4) | 待归档 |

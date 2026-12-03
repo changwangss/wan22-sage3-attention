@@ -24,21 +24,25 @@ The standard NVFP4 recipe computes a tensor-wise FP32 dequantization scale as `t
 
 ## Boxing cats video comparison
 
-The archived preview shows **BF16 cuDNN, native SAGE3 NVFP4, and Triton SAGE3 NVFP4+ Block 16** from left to right. Click it for the full MP4.
+The labeled preview shows **native SAGE3 NVFP4, Triton NVFP4+ Block 16, and Triton NVFP4+ Block 32** from left to right. Click it for the full MP4.
 
-[![Synchronized comparison of BF16, native SAGE3, and Triton Block 16](media/three-way-preview.gif)](media/three-way.mp4)
+[![Synchronized comparison of native SAGE3, Block 16 and Block 32](media/sage3-three-way-preview.gif)](media/sage3-three-way.mp4)
 
-[Full MP4](media/three-way.mp4) · [Frames 1, 41, and 81](media/frames-three-way.jpg)
+[Full three-way MP4](media/sage3-three-way.mp4) · [Frames 1, 41, and 81](media/frames-sage3-three-way.jpg) · [BF16 reference comparison](media/three-way.mp4) · [Block 32 original video](media/boxing-cats-ue5m3-block32.mp4)
 
-The Block 32 run used the same prompt and sampling settings on GPUs 4–7. The run was deliberately stopped after step 12 of 40 to free the GPUs for another user. The completed video and end-to-end metrics are pending a rerun. A GPU smoke test ran at head dimensions 64 and 128 with 129 query tokens and 193 KV tokens.
+The three corresponding frames show similar stage framing and phases of the fight. The blue-gloved cat wears red shorts in Block 16 and white shorts with red trim in Block 32. The position of the red glove also differs in the last frame. These observations apply to one prompt and seed.
+
+[Block 16 vs. Block 32 MP4](media/ue5m3-block16-vs-block32.mp4) · [Side-by-side frames](media/frames-ue5m3-block16-vs-block32.jpg)
 
 | Metric | BF16 cuDNN | Native SAGE3 NVFP4 | NVFP4+ Block 16 | NVFP4+ Block 32 |
 |---|---:|---:|---:|---:|
-| Generation time | 1014.17 s | 705.64 s | 1059.37 s | Pending |
-| Time change vs. BF16 | Reference | −30.4% | +4.5% | Pending |
-| Worker peak reserved memory | 79.71 GiB | 79.71 GiB | 79.71 GiB | Pending |
+| Generation time | 1014.17 s | 705.64 s | 1059.37 s | 1057.72 s |
+| Time change vs. BF16 | Reference | −30.4% | +4.5% | +4.3% |
+| Worker peak reserved memory | 79.71 GiB | 79.71 GiB | 79.71 GiB | 79.71 GiB |
 
 The runner measures generation after model initialization. The timing includes one run per configuration. Native Sage3 and Triton differ in both scale format and MMA precision. Comparing the two Triton implementations holds those choices fixed and changes how many values share one scale. For visual comparison, look at punch timing, glove and fur consistency through occlusion, and clothing details. Observations here are specific to one prompt and seed. [Raw metrics](data/boxing-cats.csv) · [QDQ checks and kernel timings](e5m3.md)
+
+Block 32 took **1.65 seconds (0.16%) less** than Block 16 and had the same peak reserved memory. One run per configuration cannot establish a repeatable speed difference. The completed Block 32 result came from the seed 42 rerun on GPUs 4–7.
 
 ## Fixed experimental configuration
 

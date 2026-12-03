@@ -55,4 +55,5 @@ UE5M3 launcher 会在每个 Omni worker 中将 self-attention 使用的 Sage3 �
 |---|---|---|---:|---:|
 | BF16 | CUDNN_ATTN | CUDNN_ATTN | 1014.1703 | 81624.00 |
 | SAGE3 | SAGE_ATTN_3 | CUDNN_ATTN | 705.6359 | 81624.00 |
-| Triton UE5M3 | SAGE_ATTN_3（Triton override） | CUDNN_ATTN | 1059.3737 | 81624.00 |
+| Triton UE5M3 Block 16 | SAGE_ATTN_3（Triton override） | CUDNN_ATTN | 1059.3737 | 81624.00 |
+| Triton UE5M3 Block 32 | SAGE_ATTN_3（Triton override） | CUDNN_ATTN | 1057.7208 | 81624.00 |
