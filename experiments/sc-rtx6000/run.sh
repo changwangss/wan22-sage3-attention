@@ -27,7 +27,7 @@ fi
 
 model="$(realpath -e -- "$MODEL")"
 if [[ "$variant" != bf16 ]]; then
-    : "${SAGE3_QUALITY_RUNTIME:?Set SAGE3_QUALITY_RUNTIME to the patched SageAttention installation}"
+    : "${SAGE3_QUALITY_RUNTIME:?Set SAGE3_QUALITY_RUNTIME to the SageAttention experiment runtime}"
     SAGE3_QUALITY_RUNTIME="$(realpath -e -- "$SAGE3_QUALITY_RUNTIME")"
 fi
 cd -- "$VLLM_OMNI_DIR"

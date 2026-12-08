@@ -36,18 +36,17 @@ export LD_LIBRARY_PATH="$CUDNN_RUNTIME/nvidia/cudnn/lib${LD_LIBRARY_PATH:+:$LD_L
 python -c 'import torch; assert torch.backends.cudnn.version() == 92501'
 ```
 
-## 2. Build the patched SageAttention runtime
+## 2. Build the SageAttention experiment branch
 
-Set `CUDA_HOME` to your CUDA 13.0 toolkit. Use a separate installation target so the launcher can select this build explicitly.
+Set `CUDA_HOME` to your CUDA 13.0 toolkit. The `sc-rtx6000` fork branch contains the experiment changes on top of SageAttention `d1a57a5`. Use a separate installation target so the launcher can select this build explicitly. [SageAttention experiment branch](https://github.com/changwangss/SageAttention/tree/sc-rtx6000)
 
 ```bash
 export CUDA_HOME=/path/to/cuda-13.0
 export PATH="$CUDA_HOME/bin:$PATH"
 export SAGE3_QUALITY_RUNTIME="$PWD/sage3-quality-runtime"
 
-git clone https://github.com/thu-ml/SageAttention.git "$PWD/SageAttention"
-git -C SageAttention checkout d1a57a546c3d395b1ffcbeecc66d81db76f3b4b5
-git -C SageAttention apply "$RECIPE_DIR/patches/sage3-quality.patch"
+git clone --branch sc-rtx6000 https://github.com/changwangss/SageAttention.git "$PWD/SageAttention"
+git -C SageAttention checkout 682a77530ffb4d86a1ddfccd8603ef521eeddfd1
 git clone https://github.com/NVIDIA/cutlass.git SageAttention/sageattention3_blackwell/csrc/cutlass
 git -C SageAttention/sageattention3_blackwell/csrc/cutlass checkout 4faf1a1568cf1e4ad8ff71846a13e16f2a6a6f6b
 
@@ -106,4 +105,4 @@ The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-smooth-qk-hadamard`.
 - [Recipe dispatch and vLLM-Omni integration](src/run_wan.py)
 - [Triton QDQ, P normalization, and V mean restoration](src/sage3_e5m3_quality.py)
 - [Q/K Hadamard rotation](src/hadamard.py)
-- [SageAttention patch with K/V reordering and V centering](patches/sage3-quality.patch)
+- [SageAttention experiment commit with K/V reordering and V centering](https://github.com/changwangss/SageAttention/commit/682a77530ffb4d86a1ddfccd8603ef521eeddfd1)
