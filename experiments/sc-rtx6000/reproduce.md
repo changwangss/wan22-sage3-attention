@@ -1,0 +1,109 @@
+# Reproduce SAV3 NVFP4+ Block 16 +P +V +QK Hadamard
+
+**SAV3 NVFP4+ Block 16 +P +V +QK Hadamard** emulates E2M1 quantization of Q, K, P, and V with one UE5M3 scale per 16 values. Triton performs QK and PV with BF16 operands after dequantization. Cross-attention uses BF16 cuDNN.
+
+| Switch | Behavior |
+| --- | --- |
+| +P | Use the sum of the dequantized P values consumed by PV as the softmax denominator. |
+| +V | Reorder K and V together by V similarity, center V within 128-token tiles, and restore the tile means in PV. |
+| +QK Hadamard | Apply the same signed, normalized Hadamard rotation to Q and K after RoPE and before quantization. The rotation preserves exact QK dot products before rounding. |
+
+The self-attention recipe also retains Sage3’s Q/K mean subtraction and corresponding logit correction. Q/K/V use per-group scales with global scaling effectively ×1. P uses the running online-softmax row maximum, a per-group scale, and the fixed dequantization factor `1 / (114688 × 6)`.
+
+## 1. Get the code and install vLLM-Omni
+
+The experiment used four NVIDIA RTX PRO 6000 Blackwell Server Edition GPUs (SM120), Linux x86-64, Python 3.12, CUDA 13.0, PyTorch 2.14.0+cu130, vLLM 0.34.0, and cuDNN 9.25.1. Use the CUDA 13.0 toolkit and a compiler with C++20 support to build SageAttention.
+
+```bash
+git clone --branch sc-rtx6000 https://github.com/changwangss/wan22-sage3-attention.git
+cd wan22-sage3-attention
+export RECIPE_DIR="$PWD/experiments/sc-rtx6000"
+
+uv venv --python 3.12 --seed
+source .venv/bin/activate
+uv pip install vllm==0.34.0 --torch-backend=cu130
+
+git clone https://github.com/vllm-project/vllm-omni.git "$PWD/vllm-omni"
+export VLLM_OMNI_DIR="$PWD/vllm-omni"
+git -C "$VLLM_OMNI_DIR" checkout 43bb649b6b1f51e10118d15d9cdfe21375efe095
+uv pip install -e "$VLLM_OMNI_DIR"
+
+CUDNN_RUNTIME="$VIRTUAL_ENV/omni-cudnn-runtime"
+uv pip install --target "$CUDNN_RUNTIME" --no-deps --only-binary=:all: \
+    --require-hashes -r "$VLLM_OMNI_DIR/requirements/cudnn-runtime.txt"
+export LD_PRELOAD="$CUDNN_RUNTIME/nvidia/cudnn/lib/libcudnn.so.9${LD_PRELOAD:+:$LD_PRELOAD}"
+export LD_LIBRARY_PATH="$CUDNN_RUNTIME/nvidia/cudnn/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+python -c 'import torch; assert torch.backends.cudnn.version() == 92501'
+```
+
+## 2. Build the patched SageAttention runtime
+
+Set `CUDA_HOME` to your CUDA 13.0 toolkit. Use a separate installation target so the launcher can select this build explicitly.
+
+```bash
+export CUDA_HOME=/path/to/cuda-13.0
+export PATH="$CUDA_HOME/bin:$PATH"
+export SAGE3_QUALITY_RUNTIME="$PWD/sage3-quality-runtime"
+
+git clone https://github.com/thu-ml/SageAttention.git "$PWD/SageAttention"
+git -C SageAttention checkout d1a57a546c3d395b1ffcbeecc66d81db76f3b4b5
+git -C SageAttention apply "$RECIPE_DIR/patches/sage3-quality.patch"
+git clone https://github.com/NVIDIA/cutlass.git SageAttention/sageattention3_blackwell/csrc/cutlass
+git -C SageAttention/sageattention3_blackwell/csrc/cutlass checkout 4faf1a1568cf1e4ad8ff71846a13e16f2a6a6f6b
+
+uv pip install setuptools wheel packaging ninja
+(
+    cd SageAttention/sageattention3_blackwell
+    SAGEATTN3_SM=120 uv build --wheel --no-build-isolation --out-dir dist
+    uv pip install --no-deps --target "$SAGE3_QUALITY_RUNTIME" dist/sageattn3-*.whl
+)
+```
+
+## 3. Run the recipe and its BF16 reference
+
+Download `Wan-AI/Wan2.2-T2V-A14B-Diffusers` to a local directory. Select four idle GPUs for Ulysses parallelism. Both commands use the same boxing-cat prompt, seed, 1280×720 resolution, 81 frames, 16 fps, and 40 denoising steps.
+
+```bash
+export MODEL=/path/to/Wan2.2-T2V-A14B-Diffusers
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export CUDA_VISIBLE_DEVICES=0,1,2,3
+
+bash "$RECIPE_DIR/run.sh" block16-v-smooth-qk-hadamard 17 exi-block16-seed17.mp4
+bash "$RECIPE_DIR/run.sh" bf16 17 bf16-seed17.mp4
+```
+
+To check the kernels independently on one idle SM120 GPU, run the included numerical checks.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$SAGE3_QUALITY_RUNTIME${PYTHONPATH:+:$PYTHONPATH}" \
+    python "$RECIPE_DIR/src/verify_e5m3.py"
+CUDA_VISIBLE_DEVICES=0 python "$RECIPE_DIR/src/verify_hadamard.py"
+```
+
+## 4. Read the run parameters
+
+| Parameter | Experiment setting | Meaning |
+| --- | --- | --- |
+| `MODEL` / `--model` | Local `Wan2.2-T2V-A14B-Diffusers` | Load the original Wan checkpoint with its high- and low-noise DiT experts. The launcher runs offline. |
+| `--prompt`, `--negative-prompt` | Fixed boxing-cat prompt and fixed negative prompt | Both runs use identical text conditioning. The exact strings are in the launcher. |
+| `--seed` | `17` | Initializes the random generator to compare both attention paths from the same starting noise. |
+| `--width`, `--height`, `--num-frames`, `--fps` | `1280`, `720`, `81`, `16` | Set the video dimensions, frame count, and playback frame rate. |
+| `--num-inference-steps` | `40` | Number of denoising steps. |
+| `--flow-shift` | `5.0` | Shifts the scheduler’s timestep schedule for this 720p experiment. |
+| `--boundary-ratio` | `0.875` | Sets the expert switch at `0.875 × num_train_timesteps`. Above or at the boundary Wan uses the high-noise expert, and below it Wan uses the low-noise expert. |
+| `--guidance-scale`, `--guidance-scale-high` | `4.0`, `3.0` | Classifier-free guidance strength for the low-noise and high-noise stages, respectively. |
+| `--ulysses-degree`, `--tensor-parallel-size`, `--ring-degree` | `4`, `1`, `1` | Shard the attention sequence across four GPUs with Ulysses, with tensor parallelism and ring sequence parallelism disabled. |
+| `--enforce-eager` | Enabled | Runs the model in eager mode with `torch.compile` disabled. |
+| `--diffusion-attention-config` | Recipe self-attention on `SAGE_ATTN_3`, default `CUDNN_ATTN` | The wrapper routes `SAGE_ATTN_3` to the patched Triton recipe. The BF16 reference uses `CUDNN_ATTN` for both attention roles. |
+| `--init-timeout`, `--stage-init-timeout` | `2400` seconds each | Set the orchestration and stage startup time limits. For slow model storage, override them with `SAV3_INIT_TIMEOUT` and `SAV3_STAGE_INIT_TIMEOUT`. |
+| `--output` | Third argument to `run.sh` | Sets the output MP4 path. It defaults to `<variant>-seed<seed>.mp4`. |
+
+The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-smooth-qk-hadamard`. Use the resolved attention backend messages to confirm the self- and cross-attention routes. Run `ffprobe` on both MP4s to confirm 1280×720, 81 frames, and 16 fps before comparing frames 1, 41, and 81.
+
+## Source map
+
+- [Launcher and inference parameters](run.sh)
+- [Recipe dispatch and vLLM-Omni integration](src/run_wan.py)
+- [Triton QDQ, P normalization, and V mean restoration](src/sage3_e5m3_quality.py)
+- [Q/K Hadamard rotation](src/hadamard.py)
+- [SageAttention patch with K/V reordering and V centering](patches/sage3-quality.patch)

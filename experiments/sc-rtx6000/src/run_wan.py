@@ -1,0 +1,77 @@
+"""Run the Omni example with the isolated Sage3 fidelity experiments."""
+
+import importlib.util
+import os
+from pathlib import Path
+import sys
+from functools import partial
+
+import sageattn3
+
+
+runtime = Path(os.environ["SAGE3_QUALITY_RUNTIME"]).resolve()
+if runtime not in Path(sageattn3.__file__).resolve().parents:
+    raise RuntimeError(f"Expected the experimental Sage3 build in {runtime}")
+
+variant = os.environ["SAGE3_QUALITY_VARIANT"]
+block = None
+method = variant
+if variant.startswith(("block16-", "block32-")):
+    block, method = variant.split("-", 1)
+
+rotate_qk = method == "qk-hadamard" or method.endswith("-qk-hadamard")
+if method == "qk-hadamard":
+    method = "original"
+elif rotate_qk:
+    method = method.removesuffix("-qk-hadamard")
+settings = {
+    "original": (False, False),
+    "p-normalized": (True, False),
+    "v-only": (False, True),
+    "v-smooth": (True, True),
+    "v-center-only": (True, True),
+}
+if method not in settings or (method == "v-center-only" and block is not None):
+    raise ValueError(f"Unknown Sage3 quality variant: {variant}")
+
+p_normalization, value_smoothing = settings[method]
+if block is not None:
+    from sage3_e5m3_quality import sageattn3_e5m3
+
+    attention = partial(
+        sageattn3_e5m3,
+        group_size=int(block.removeprefix("block")),
+        p_normalization=p_normalization,
+        value_smoothing=value_smoothing,
+    )
+else:
+    # Native quality wheels built before the switch use the same normalized default.
+    options = {"value_smoothing": value_smoothing}
+    if not p_normalization:
+        options["p_normalization"] = False
+    if method == "v-center-only":
+        options["value_smoothing_reorder"] = False
+    attention = partial(sageattn3.sageattn3_blackwell, **options)
+
+if rotate_qk:
+    from hadamard import sage3_with_hadamard
+
+    attention = partial(sage3_with_hadamard, attention)
+sageattn3.sageattn3_blackwell = attention
+
+# The worker imports this file again when multiprocessing uses spawn.
+print(f"SAGE_ATTN_3 quality variant: {variant}", flush=True)
+
+
+def main():
+    example_path = Path(sys.argv[1]).resolve()
+    spec = importlib.util.spec_from_file_location("wan_t2v_example", example_path)
+    example = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = example
+    spec.loader.exec_module(example)
+    sys.argv = [str(example_path), *sys.argv[2:]]
+    example.main()
+
+
+if __name__ == "__main__":
+    main()
