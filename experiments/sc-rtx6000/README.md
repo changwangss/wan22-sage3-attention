@@ -1,0 +1,21 @@
+# Wan2.2 SAV3 experiments for EXI
+
+We selected **NVFP4+ Block 16 +P +V +QK Hadamard** for Wan2.2 self-attention. In the seed 17 boxing-cat comparison it recovered the full-body framing and both cats’ shorts from the same-seed BF16 reference. The waistband color still differed. [Step-by-step reproduction](reproduce.md)
+
+## Experiment steps (December 3, 2026)
+
+1. **Screen the BF16 reference seeds.** Generate the same boxing-cat prompt in BF16 cuDNN with seeds 42, 17, 123, 7, 23, 99, and 2026. Compare framing, outfits, and action, then select 17 for the full-body view and red/blue satin shorts, 23 for the boxing shoes and punch/block pose, and 99 for the close-up and gloves. [Seed screening](data/bf16-seeds.csv)
+2. **Establish three self-attention baselines.** For each selected seed, run Native SAV3, NVFP4+ Block 16, and NVFP4+ Block 32 against the same-seed BF16 video. Native SAV3 uses E2M1 with UE4M3 scales and SM120 FP4 MMA. Both NVFP4+ variants use E2M1 with UE5M3 scales and Triton QDQ followed by BF16 MMA. Keep cross-attention on BF16 cuDNN throughout.
+3. **Ablate P normalization and V-Smooth.** Compare the original backend, +P, and +P +V for seeds 17, 23, and 99. Add +V alone for seeds 17 and 23 with the original P denominator. Native SAV3 benefited from +P +V on all three main seeds. For the two NVFP4+ backends, +P preserved the shorts better than +P +V at seed 17, while +P +V recovered outfit details at seed 23. At seed 99, both stacks with +V recovered the tighter composition, with backend-dependent differences in action and fur color.
+4. **Separate V centering from token reordering.** At Native SAV3 seed 17, hold +P fixed and compare V centering with and without K/V reordering. Centering and mean restoration with the original token order already recovered the shorts and full-body framing. Reordering mainly changed pose and spacing in this sample.
+5. **Test Q/K Hadamard alone and on top of +P +V.** At seed 17, compare each of the three backends with both Hadamard configurations. Hadamard alone did not recover both shorts on any backend. The Block 16 stack recovered the shorts, reduced the chest-armor changes, and brought framing and character positions closer to BF16. The Block 32 stack also recovered the shorts, with a tighter crop and more visible red top. Native SAV3 was already close with +P +V.
+6. **Run Native SAV3 holdout seeds.** Compare seeds 37 and 73 against their own BF16 references with the four P/V combinations. +P +V helped framing at seed 37. +P better preserved framing and the left/right glove identities at seed 73. The Hadamard ablation with the original checkpoint covered seed 17.
+
+Each comparison held the checkpoint, prompts, generation settings, and seed fixed across backends. We inspected frames 1, 41, and 81 for framing, outfits, and character placement, and used synchronized videos to review motion and occlusion. SSIM over all 81 aligned frames at 320×180 was a supporting measure. For example, Block 16 seed 17 scored 0.677 with +P +V and 0.656 with +P, while +P more closely preserved the shorts before Hadamard was added.
+
+The 41-video fidelity matrix completed generation and decode checks. The run plan records backend, scale format, block size, seed, and each switch. The output paths in the records refer to the original experiment archive. [Run plan](data/quality-plan.csv) · [Run records and video hashes](data/boxing-cats.csv)
+
+## Follow-up runs completed December 7, 2026
+
+- **Broader prompt sample.** Generate the same 10 selected prompts with BF16 and the final Block 16 recipe, using seed 42 and the original IDs `017`, `018`, `032`, `033`, `034`, `036`, `040`, `079`, `089`, and `090`. Both sets completed. The VBench `imaging_quality` score was still pending when this record was prepared. [93-prompt source](https://github.com/yiliu30/bench-omni-wan/issues/4#issuecomment-5673012918) · [VBench workflow](https://github.com/intel/neural-compressor/tree/main/benchmark/vbench)
+- **Linear quantization follow-up.** Generate eight boxing-cat videos at seeds 17 and 23. Compare AutoRound E5M3 Linear and E5M3 Linear with H16, each under Native SAV3 and the selected Block 16 recipe. All eight passed the output checks. Linear H16 is an independent switch from the recipe’s Q/K Hadamard. The attention-only reproduction uses the original checkpoint.

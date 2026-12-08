@@ -1,0 +1,484 @@
+diff --git a/sageattention3_blackwell/sageattn3/api.py b/sageattention3_blackwell/sageattn3/api.py
+index 5fa2510..5b97300 100644
+--- a/sageattention3_blackwell/sageattn3/api.py
++++ b/sageattention3_blackwell/sageattn3/api.py
+@@ -21,6 +21,7 @@ from typing import Tuple
+ from torch.nn.functional import scaled_dot_product_attention as sdpa
+ import fp4attn_cuda
+ import fp4quant_cuda
++from .value_smoothing import smooth_values
+ 
+ 
+ @triton.jit
+@@ -122,19 +123,27 @@ def blockscaled_fp4_attn(qlist: Tuple,
+                          KL: int,
+                          is_causal: bool = False, 
+                          per_block_mean: bool = True,
+-                         is_bf16: bool = True
++                         is_bf16: bool = True,
++                         value_means: torch.Tensor | None = None,
++                         p_normalization: bool = True,
+                         ):
+     softmax_scale = (qlist[0].shape[-1] * 2) ** (-0.5)
+-    return fp4attn_cuda.fwd(qlist[0], klist[0], vlist[0], qlist[1], klist[1], vlist[1], delta_s, KL, None, softmax_scale, is_causal, per_block_mean, is_bf16)
++    return fp4attn_cuda.fwd(qlist[0], klist[0], vlist[0], qlist[1], klist[1], vlist[1], delta_s, KL, None, softmax_scale, is_causal, per_block_mean, is_bf16, value_means, p_normalization)
+ 
+ 
+-def sageattn3_blackwell(q, k, v, attn_mask = None, is_causal = False, per_block_mean = True, **kwargs):
++def sageattn3_blackwell(q, k, v, attn_mask=None, is_causal=False, per_block_mean=True, *,
++                       p_normalization=True, value_smoothing=False, value_smoothing_reorder=True, **kwargs):
+     if q.size(-1) >= 256:
+         print(f"Unsupported Headdim {q.size(-1)}")
+         return sdpa(q, k, v, is_causal = is_causal)
+     QL = q.size(2)
+     KL = k.size(2)
+     is_bf16 = q.dtype == torch.bfloat16
++    value_means = None
++    if value_smoothing:
++        if is_causal or attn_mask is not None or KL == 0 or k.shape != v.shape:
++            raise ValueError("Value smoothing requires nonempty noncausal attention with matching K/V shapes")
++        k, v, value_means = smooth_values(k, v, reorder=value_smoothing_reorder)
+     q, k, v, delta_s = preprocess_qkv(q, k, v, per_block_mean)
+     qlist_from_cuda = scale_and_quant_fp4(q)
+     klist_from_cuda = scale_and_quant_fp4_permute(k)
+@@ -147,6 +156,8 @@ def sageattn3_blackwell(q, k, v, attn_mask = None, is_causal = False, per_block_
+     KL,
+     is_causal,
+     per_block_mean,
+-    is_bf16
++    is_bf16,
++    value_means,
++    p_normalization,
+     )[0][:, :, :QL, :].contiguous()
+-    return o_fp4
+\ No newline at end of file
++    return o_fp4
+diff --git a/sageattention3_blackwell/sageattn3/blackwell/api.cu b/sageattention3_blackwell/sageattn3/blackwell/api.cu
+index 196978f..bd327db 100644
+--- a/sageattention3_blackwell/sageattn3/blackwell/api.cu
++++ b/sageattention3_blackwell/sageattn3/blackwell/api.cu
+@@ -213,7 +213,9 @@ mha_fwd(at::Tensor &q,         // batch_size x seqlen_q x num_heads x (head_size
+         const float softmax_scale,
+         bool is_causal, 
+         bool per_block_mean,
+-        bool is_bf16
++        bool is_bf16,
++        const c10::optional<at::Tensor>& value_means,
++        bool p_normalization
+     ) {
+ 
+     auto dprops = at::cuda::getCurrentDeviceProperties();
+@@ -251,6 +253,15 @@ mha_fwd(at::Tensor &q,         // batch_size x seqlen_q x num_heads x (head_size
+     const int unpacked_head_size = head_size_og * 2;
+     const int seqlen_k = k.size(2);
+     const int num_heads_k = k.size(1);
++
++    if (value_means.has_value()) {
++        const auto& means = *value_means;
++        TORCH_CHECK(!is_causal, "Value smoothing requires noncausal attention");
++        TORCH_CHECK(means.device() == q.device(), "Value means must be on the query device");
++        TORCH_CHECK(means.dtype() == at::kFloat && means.is_contiguous(),
++                    "Value means must be contiguous FP32");
++        CHECK_SHAPE(means, batch_size, num_heads_k, seqlen_k / 128, unpacked_head_size);
++    }
+     
+     TORCH_CHECK(batch_size > 0, "batch size must be postive");
+     TORCH_CHECK(unpacked_head_size <= 256, "FlashAttention forward only supports head dimension at most 256");
+@@ -307,6 +318,8 @@ mha_fwd(at::Tensor &q,         // batch_size x seqlen_q x num_heads x (head_size
+                      per_block_mean,
+                      is_bf16
+                     );
++    params.p_normalization = p_normalization && !is_causal;
++    params.value_means_ptr = value_means.has_value() ? value_means->data_ptr<float>() : nullptr;
+     // TODO: 132 sm count?
+     auto tile_count_semaphore = is_causal ? torch::full({1}, 132, opts.dtype(torch::kInt32)) : torch::empty({1}, opts.dtype(torch::kInt32));
+     params.tile_count_semaphore = tile_count_semaphore.data_ptr<int>();
+@@ -337,5 +350,12 @@ mha_fwd(at::Tensor &q,         // batch_size x seqlen_q x num_heads x (head_size
+ 
+ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+     m.doc() = "FlashAttention";
+-    m.def("fwd", &mha_fwd, "Forward pass");
++    m.def("fwd", &mha_fwd, "Forward pass",
++          pybind11::arg("q"), pybind11::arg("k"), pybind11::arg("v"),
++          pybind11::arg("sfq"), pybind11::arg("sfk"), pybind11::arg("sfv"),
++          pybind11::arg("delta_s"), pybind11::arg("unpadded_k"), pybind11::arg("out"),
++          pybind11::arg("softmax_scale"), pybind11::arg("is_causal"),
++          pybind11::arg("per_block_mean"), pybind11::arg("is_bf16"),
++          pybind11::arg("value_means") = pybind11::none(),
++          pybind11::arg("p_normalization") = true);
+ }
+diff --git a/sageattention3_blackwell/sageattn3/blackwell/kernel_ws.h b/sageattention3_blackwell/sageattn3/blackwell/kernel_ws.h
+index 5adc82a..f30e9f4 100644
+--- a/sageattention3_blackwell/sageattn3/blackwell/kernel_ws.h
++++ b/sageattention3_blackwell/sageattn3/blackwell/kernel_ws.h
+@@ -190,7 +190,8 @@ __global__ void __launch_bounds__(Ktraits::kNWarps * cutlass::NumThreadsPerWarp,
+             }
+ 
+             collective_mainloop.mma(mainloop_params, pipeline_q, pipeline_k, pipeline_v, smem_pipe_read_q, smem_pipe_read_k, smem_pipe_read_v,
+-                                    tOrO, softmax_fused, n_block_max, threadIdx.x - NumCopyThreads, work_idx, m_block, shared_storage);
++                                    tOrO, softmax_fused, n_block_max, threadIdx.x - NumCopyThreads, work_idx, m_block,
++                                    bidh, bidb, shared_storage);
+             barrier_o.wait();
+             collective_epilogue.mma_store(shared_storage, tiled_mma_pv, tOrO, threadIdx.x - NumCopyThreads); 
+             barrier_o.arrive();
+diff --git a/sageattention3_blackwell/sageattn3/blackwell/launch.h b/sageattention3_blackwell/sageattn3/blackwell/launch.h
+index 3167df3..513700e 100644
+--- a/sageattention3_blackwell/sageattn3/blackwell/launch.h
++++ b/sageattention3_blackwell/sageattn3/blackwell/launch.h
+@@ -61,7 +61,9 @@ void run_flash_fwd(Flash_fwd_params &params, cudaStream_t stream) {
+             static_cast<float const*>(params.delta_s_ptr),
+             {params.seqlen_s, params.seqlen_k, params.h_k, params.b},
+             {params.ds_row_stride, _1{}, params.ds_head_stride, params.ds_batch_stride},
+-            params.scale_softmax_log2
++            params.scale_softmax_log2,
++            params.value_means_ptr,
++            params.p_normalization
+         });
+     typename CollectiveEpilogue::Params epilogue_params =
+         CollectiveEpilogue::to_underlying_arguments({
+diff --git a/sageattention3_blackwell/sageattn3/blackwell/mainloop_tma_ws.h b/sageattention3_blackwell/sageattn3/blackwell/mainloop_tma_ws.h
+index d6ef18f..92a5397 100644
+--- a/sageattention3_blackwell/sageattn3/blackwell/mainloop_tma_ws.h
++++ b/sageattention3_blackwell/sageattn3/blackwell/mainloop_tma_ws.h
+@@ -174,6 +174,8 @@ struct CollectiveMainloopFwd {
+         ShapeQKV const shape_ds;
+         StrideQKV const stride_ds;
+         float const softmax_scale_log2;
++        const float* value_means;
++        bool p_normalization;
+     };
+ 
+     // Device side kernel params
+@@ -194,6 +196,8 @@ struct CollectiveMainloopFwd {
+         TMA_SFVt tma_load_SFVt;
+         TMA_DS tma_load_DS;
+         float const softmax_scale_log2;
++        const float* value_means;
++        bool p_normalization;
+     };
+ 
+ 
+@@ -261,7 +265,9 @@ struct CollectiveMainloopFwd {
+                 tma_load_K, tma_load_sfk,
+                 tma_load_Vt, tma_load_sfvt,
+                 tma_load_ds, 
+-                args.softmax_scale_log2};
++                args.softmax_scale_log2,
++                args.value_means,
++                args.p_normalization};
+     }
+ 
+     /// Issue Tma Descriptor Prefetch -- ideally from a single thread for best performance
+@@ -585,6 +591,8 @@ struct CollectiveMainloopFwd {
+         int thread_idx,
+         int work_idx,
+         int m_block,
++        int bidh,
++        int bidb,
+         SharedStorage& shared_storage
+         ) {
+ 
+@@ -668,6 +676,46 @@ struct CollectiveMainloopFwd {
+         int const seqlen_k = get<0>(mainloop_params.shape_K);
+         int const unpadded_seqlen_k = get<0>(mainloop_params.unpadded_shape_K);
+         int n_block = n_block_count - 1;
++        const bool p_normalization = !Is_causal && mainloop_params.p_normalization;
++        auto tile_probability_mass = make_fragment_like(softmax_fused.row_sum);
++        clear(tile_probability_mass);
++        const float* value_means = mainloop_params.value_means;
++        if (value_means != nullptr) {
++            static_assert(kBlockN == 128, "Value means are computed per 128 keys");
++            const int64_t batch_head = int64_t(bidb) * get<2>(mainloop_params.shape_K) + bidh;
++            value_means += batch_head * (seqlen_k / kBlockN) * kBlockK;
++        }
++
++        auto finish_probability_tile = [&](auto& output, int key_tile) {
++            if constexpr (!Is_causal) {
++                if (p_normalization) {
++                    CUTLASS_PRAGMA_UNROLL
++                    for (int mi = 0; mi < size(tile_probability_mass); ++mi) {
++                        softmax_fused.row_sum(mi) += tile_probability_mass(mi);
++                    }
++                }
++                if (value_means != nullptr) {
++                    auto coordinates = thread_mma_pv.partition_C(
++                        make_identity_tensor(select<0, 2>(TileShape_MNK{})));
++                    auto coordinate_rows = flash::convert_to_reduction_tensor(coordinates);
++                    // Keep the view on the caller's accumulator fragment.
++                    auto output_rows = make_tensor(
++                        output.data(), flash::convert_to_reduction_layout(output.layout()));
++                    const float* mean = value_means + key_tile * kBlockK;
++                    CUTLASS_PRAGMA_UNROLL
++                    for (int mi = 0; mi < size<0>(output_rows); ++mi) {
++                        flash::SumOp<float> add;
++                        float mass = flash::Allreduce<4>::run(tile_probability_mass(mi), add);
++                        CUTLASS_PRAGMA_UNROLL
++                        for (int ni = 0; ni < size<1>(output_rows); ++ni) {
++                            int channel = int(get<1>(coordinate_rows(mi, ni)));
++                            output_rows(mi, ni) = fmaf(mass, mean[channel], output_rows(mi, ni));
++                        }
++                    }
++                }
++                clear(tile_probability_mass);
++            }
++        };
+ 
+         auto copy_k_block = [&](auto block_id) {
+             auto tSsK_stage = tSsK(_, _, _, smem_pipe_read_k.index());
+@@ -770,6 +818,7 @@ struct CollectiveMainloopFwd {
+         
+             CUTLASS_PRAGMA_UNROLL
+             for (int mma_m = 0; mma_m < size<1>(tOrP); ++mma_m) {
++                    uint32_t local_sfp = SFP_uint32_view(_0{}, _0{}, mma_m);
+                     CUTLASS_PRAGMA_UNROLL
+                     for (int i = 0; i < 4; ++i) {
+                         flash::packed_float_to_e2m1(
+@@ -783,8 +832,22 @@ struct CollectiveMainloopFwd {
+                             acc_conversion_stagek(make_coord(_7{}, i), mma_m),
+                             tOrP_uint32_view(i, mma_m)
+                         );
++                        if (p_normalization || value_means != nullptr) {
++                            // The eight scores in this word share the local scale byte.
++                            uint32_t probabilities = tOrP_uint32_view(i, mma_m);
++                            constexpr uint32_t doubled_e2m1 = 0xc8643210u;
++                            int doubled_sum = 0;
++                            CUTLASS_PRAGMA_UNROLL
++                            for (int j = 0; j < 8; ++j) {
++                                const unsigned code = (probabilities >> (4 * j)) & 7u;
++                                doubled_sum += (doubled_e2m1 >> (4 * code)) & 0xfu;
++                            }
++                            const auto scale_byte = static_cast<uint8_t>(local_sfp >> (8 * i));
++                            const float scale = static_cast<float>(cutlass::float_ue4m3_t::bitcast(scale_byte));
++                            const int row = 2 * mma_m + (i & 1);
++                            tile_probability_mass(row) += (0.5f * doubled_sum) * scale;
++                        }
+                     }
+-                    uint32_t local_sfp = SFP_uint32_view(_0{}, _0{}, mma_m);
+                     uint32_t peer_sfp  = __shfl_xor_sync(int32_t(-1), local_sfp, 2);
+                     if ((quad_id & 1) == 0) {
+                         uint32_t sfp = (local_sfp & MASK) | ((peer_sfp & MASK) << 8);
+@@ -796,7 +859,8 @@ struct CollectiveMainloopFwd {
+             }
+         };
+ 
+-        softmax_fused.template online_softmax_with_quant</*Is_first=*/true>(tSrS, AbsMaxP, mainloop_params.softmax_scale_log2);
++        softmax_fused.template online_softmax_with_quant<true, false>(
++            tSrS, AbsMaxP, mainloop_params.softmax_scale_log2, p_normalization);
+ 
+         consumer_wait(pipeline_v, smem_pipe_read_v);
+         copy_v_block(_0{});
+@@ -814,6 +878,7 @@ struct CollectiveMainloopFwd {
+             }
+         }
+         
++        finish_probability_tile(tOrO_store, n_block);
+         n_block--;
+         constexpr int n_masking_steps = !Is_causal ? 1 : cute::ceil_div(kBlockM, kBlockN) + 1;
+         // // Only go through these if Is_causal, since n_masking_steps = 1 when !Is_causal
+@@ -842,7 +907,8 @@ struct CollectiveMainloopFwd {
+                     tSrS(i) = -INFINITY;
+                 }
+             }
+-            softmax_fused.template online_softmax_with_quant</*Is_first=*/false>(tSrS, AbsMaxP, mainloop_params.softmax_scale_log2);
++            softmax_fused.template online_softmax_with_quant<false, false>(
++                tSrS, AbsMaxP, mainloop_params.softmax_scale_log2, p_normalization);
+             Tensor tOrO = make_fragment_like(tOrO_store);
+             consumer_wait(pipeline_v, smem_pipe_read_v);
+             copy_v_block(_0{});
+@@ -879,7 +945,8 @@ struct CollectiveMainloopFwd {
+                     ++smem_pipe_read_k;
+                 }
+             }
+-            softmax_fused.template online_softmax_with_quant</*Is_first=*/false>(tSrS, AbsMaxP, mainloop_params.softmax_scale_log2);
++            softmax_fused.template online_softmax_with_quant<false, false>(
++                tSrS, AbsMaxP, mainloop_params.softmax_scale_log2, p_normalization);
+             Tensor tOrO = make_fragment_like(tOrO_store);
+             consumer_wait(pipeline_v, smem_pipe_read_v);
+             copy_v_block(_0{});
+@@ -896,6 +963,7 @@ struct CollectiveMainloopFwd {
+                     ++smem_pipe_read_v;
+                 }
+             }
++            finish_probability_tile(tOrO, n_block);
+             softmax_fused.rescale_o(tOrO_store, tOrO);
+         }
+         softmax_fused.finalize(tOrO_store);
+diff --git a/sageattention3_blackwell/sageattn3/blackwell/params.h b/sageattention3_blackwell/sageattn3/blackwell/params.h
+index 9e357db..adf5407 100644
+--- a/sageattention3_blackwell/sageattn3/blackwell/params.h
++++ b/sageattention3_blackwell/sageattn3/blackwell/params.h
+@@ -79,6 +79,8 @@ struct Flash_fwd_params : public Qkv_params {
+ 
+     // The O matrix (output).
+     void * __restrict__ o_ptr;
++    const float* __restrict__ value_means_ptr;
++    bool p_normalization;
+     void * __restrict__ oaccum_ptr;
+     void * __restrict__ s_ptr;
+ 
+diff --git a/sageattention3_blackwell/sageattn3/blackwell/softmax_fused.h b/sageattention3_blackwell/sageattn3/blackwell/softmax_fused.h
+index 25b1b46..4d79cd2 100644
+--- a/sageattention3_blackwell/sageattn3/blackwell/softmax_fused.h
++++ b/sageattention3_blackwell/sageattn3/blackwell/softmax_fused.h
+@@ -36,11 +36,13 @@ struct SoftmaxFused{
+ 
+     CUTLASS_DEVICE SoftmaxFused(){};
+ 
+-    template<bool FirstTile, bool InfCheck = false, typename TensorAcc, typename TensorMax>
++    template<bool FirstTile, bool InfCheck = false,
++             typename TensorAcc, typename TensorMax>
+     CUTLASS_DEVICE auto online_softmax_with_quant(
+         TensorAcc& acc, 
+         TensorMax& AbsMaxP,
+-        const float softmax_scale_log2
++        const float softmax_scale_log2,
++        bool p_normalization
+     ) {
+         Tensor acc_reduction_view = make_tensor(acc.data(), flash::convert_to_reduction_layout(acc.layout()));
+         Tensor acc_conversion_view = make_tensor(acc.data(), flash::convert_to_conversion_layout(acc.layout()));
+@@ -79,11 +81,13 @@ struct SoftmaxFused{
+                     AbsMaxP(mi, sfi) = flash::ptx_exp2(AbsMaxP(mi, sfi) * softmax_scale_log2 - max_scaled + fp4_scale_log2);
+                 }
+             }
+-            CUTLASS_PRAGMA_UNROLL
+-            for (int mi = 0; mi < size<0>(acc_reduction_view); mi++) {
++            if (!p_normalization) {
+                 CUTLASS_PRAGMA_UNROLL
+-                for (int ni = 0; ni < size<1>(acc_reduction_view); ni++) {
+-                    row_sum(mi) += acc_reduction_view(mi, ni);
++                for (int mi = 0; mi < size<0>(acc_reduction_view); mi++) {
++                    CUTLASS_PRAGMA_UNROLL
++                    for (int ni = 0; ni < size<1>(acc_reduction_view); ni++) {
++                        row_sum(mi) += acc_reduction_view(mi, ni);
++                    }
+                 }
+             }
+         }
+@@ -119,7 +123,9 @@ struct SoftmaxFused{
+                 CUTLASS_PRAGMA_UNROLL
+                 for (int ni = 0; ni < size<1>(acc_reduction_view); ni++) {
+                     acc_reduction_view(mi, ni) = flash::ptx_exp2(acc_reduction_view(mi, ni) * softmax_scale_log2 - max_scaled);
+-                    row_sum(mi) += acc_reduction_view(mi, ni);
++                    if (!p_normalization) {
++                        row_sum(mi) += acc_reduction_view(mi, ni);
++                    }
+                 }
+                 CUTLASS_PRAGMA_UNROLL
+                 for (int sfi = 0; sfi < size<1>(AbsMaxP); sfi++) {
+@@ -171,4 +177,4 @@ struct SoftmaxFused{
+ 
+ 
+ };
+-} // namespace flash
+\ No newline at end of file
++} // namespace flash
+diff --git a/sageattention3_blackwell/setup.py b/sageattention3_blackwell/setup.py
+index 04e3888..db73687 100644
+--- a/sageattention3_blackwell/setup.py
++++ b/sageattention3_blackwell/setup.py
+@@ -59,7 +59,13 @@ if not SKIP_CUDA_BUILD:
+     _, bare_metal_version = get_cuda_bare_metal_version(CUDA_HOME)
+     if bare_metal_version < Version("12.8"):
+         raise RuntimeError("Sage3 is only supported on CUDA 12.8 and above")
+-    cc_major, cc_minor = torch.cuda.get_device_capability()
++    target_sm = os.getenv("SAGEATTN3_SM")
++    if target_sm is None:
++        cc_major, cc_minor = torch.cuda.get_device_capability()
++    else:
++        if target_sm not in {"100", "120", "121"}:
++            raise ValueError("SAGEATTN3_SM must be 100, 120 or 121")
++        cc_major, cc_minor = int(target_sm[:-1]), int(target_sm[-1])
+     if (cc_major, cc_minor) == (10, 0):  # sm_100
+         cc_flag.append("-gencode")
+         cc_flag.append("arch=compute_100a,code=sm_100a")
+@@ -88,7 +94,7 @@ if not SKIP_CUDA_BUILD:
+     nvcc_flags = [
+         "-O3",
+         # "-O0",
+-        "-std=c++17",
++        "-std=c++20",
+         "-U__CUDA_NO_HALF_OPERATORS__",
+         "-U__CUDA_NO_HALF_CONVERSIONS__",
+         "-U__CUDA_NO_BFLOAT16_OPERATORS__",
+@@ -119,7 +125,7 @@ if not SKIP_CUDA_BUILD:
+             name="fp4attn_cuda",
+             sources=["sageattn3/blackwell/api.cu"],
+             extra_compile_args={
+-                "cxx": ["-O3", "-std=c++17"],
++                "cxx": ["-O3", "-std=c++20"],
+                 "nvcc": append_nvcc_threads(
+                     nvcc_flags + ["-DEXECMODE=0"] + cc_flag
+                 ),
+@@ -134,7 +140,7 @@ if not SKIP_CUDA_BUILD:
+             name="fp4quant_cuda",
+             sources=["sageattn3/quantization/fp4_quantization_4d.cu"],
+             extra_compile_args={
+-                "cxx": ["-O3", "-std=c++17"],
++                "cxx": ["-O3", "-std=c++20"],
+                 "nvcc": append_nvcc_threads(
+                     nvcc_flags + ["-DEXECMODE=0"] + cc_flag
+                 ),
+diff --git a/sageattention3_blackwell/sageattn3/value_smoothing.py b/sageattention3_blackwell/sageattn3/value_smoothing.py
+new file mode 100644
+index 0000000..6349b9c
+--- /dev/null
++++ b/sageattention3_blackwell/sageattn3/value_smoothing.py
+@@ -0,0 +1,58 @@
++"""Value-guided token grouping for noncausal SageAttention3."""
++
++import torch
++import torch.nn.functional as F
++
++
++TILE_SIZE = 128
++
++
++def _value_order(values):
++    """Return a stable permutation from four batched Lloyd assignment passes."""
++    heads, tokens, features = values.shape
++    clusters = max(1, tokens // (4 * TILE_SIZE))
++    if clusters == 1:
++        return torch.arange(tokens, device=values.device).expand(heads, -1)
++
++    initial = (torch.arange(clusters, device=values.device) * tokens + tokens // 2) // clusters
++    centroids = values[:, initial, :]
++    fp32_values = values.float()
++
++    for iteration in range(4):
++        # The squared norm of each value is common to all candidate centroids.
++        similarities = torch.bmm(values, centroids.transpose(1, 2)).float()
++        similarities.mul_(2).sub_(centroids.float().square().sum(-1).unsqueeze(1))
++        labels = similarities.argmax(dim=-1)
++        del similarities
++        order = labels.argsort(dim=-1, stable=True)
++
++        if iteration < 3:
++            counts = torch.zeros((heads, clusters), dtype=torch.int64, device=values.device)
++            counts.scatter_add_(1, labels, torch.ones_like(labels))
++            sorted_values = fp32_values.gather(1, order.unsqueeze(-1).expand(-1, -1, features))
++            sums = torch.segment_reduce(sorted_values, "sum", lengths=counts, axis=1, unsafe=True)
++            nonempty = counts.unsqueeze(-1)
++            centroids = torch.where(nonempty > 0, sums / nonempty.clamp_min(1), centroids).to(values.dtype)
++
++    return order
++
++
++def smooth_values(key, value, *, reorder=True):
++    """Permute K and V together, then return centered V and means for each PV tile."""
++    batches, heads, tokens, features = value.shape
++    if reorder:
++        order = _value_order(value.reshape(-1, tokens, features))
++        indices = order.reshape(batches, heads, tokens, 1).expand(-1, -1, -1, features)
++        key = key.gather(-2, indices)
++        value = value.gather(-2, indices)
++    ordered_values = value.float()
++
++    padding = (-tokens) % TILE_SIZE
++    blocks = F.pad(ordered_values, (0, 0, 0, padding)).reshape(batches, heads, -1, TILE_SIZE, features)
++    counts = TILE_SIZE
++    if padding:
++        counts = (tokens - TILE_SIZE * torch.arange(blocks.shape[2], device=value.device)).clamp(max=TILE_SIZE)
++        counts = counts.reshape(1, 1, -1, 1)
++    means = blocks.sum(dim=-2) / counts
++    residuals = (blocks - means.unsqueeze(-2)).reshape(batches, heads, -1, features)
++    return key, residuals[:, :, :tokens, :].to(value.dtype).contiguous(), means.contiguous()
