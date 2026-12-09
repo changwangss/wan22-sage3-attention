@@ -1,4 +1,4 @@
-# Reproduce SAV3 NVFP4+ Block 16 with global V centering
+# Reproduce SAV3 NVFP4+ Block 16 +P +V +QK Hadamard
 
 **SAV3 NVFP4+ Block 16 +P +V +QK Hadamard** emulates E2M1 quantization of Q, K, P, and V with one UE5M3 scale per 16 values. Triton performs QK and PV with BF16 operands after dequantization. Cross-attention uses BF16 cuDNN.
 
