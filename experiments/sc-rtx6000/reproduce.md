@@ -1,14 +1,16 @@
-# Reproduce SAV3 NVFP4+ Block 16 +P +V +QK Hadamard
+# Reproduce SAV3 NVFP4+ Block 16 with global V centering
 
 **SAV3 NVFP4+ Block 16 +P +V +QK Hadamard** emulates E2M1 quantization of Q, K, P, and V with one UE5M3 scale per 16 values. Triton performs QK and PV with BF16 operands after dequantization. Cross-attention uses BF16 cuDNN.
 
 | Switch | Behavior |
 | --- | --- |
 | +P | Use the sum of the dequantized P values consumed by PV as the softmax denominator. |
-| +V | Reorder K and V together by V similarity, center V within 128-token tiles, and restore the tile means in PV. |
+| +V | Keep the original token order. Compute one FP32 mean per batch, head, and channel across the full V sequence. Subtract it before V quantization and restore it once after PV normalization. |
 | +QK Hadamard | Apply the same signed, normalized Hadamard rotation to Q and K after RoPE and before quantization. The rotation preserves exact QK dot products before rounding. |
 
 The self-attention recipe also retains Sage3’s Q/K mean subtraction and corresponding logit correction. Q/K/V use per-group scales with global scaling effectively ×1. P uses the running online-softmax row maximum, a per-group scale, and the fixed dequantization factor `1 / (114688 × 6)`.
+
+Global V centering requires `+P`. The PV numerator and denominator use the same dequantized P weights, so their weight sum cancels in the mean correction. V and the quantization input remain BF16 in device memory, and just the compact `[batch, heads, head_dim]` mean is stored in FP32. The V mean is a centering offset independent of quantization scales.
 
 ## 1. Get the code and install vLLM-Omni
 
@@ -67,7 +69,7 @@ export MODEL=/path/to/Wan2.2-T2V-A14B-Diffusers
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES=0,1,2,3
 
-bash "$RECIPE_DIR/run.sh" block16-v-smooth-qk-hadamard 17 exi-block16-seed17.mp4
+bash "$RECIPE_DIR/run.sh" block16-v-center-global-qk-hadamard 17 exi-block16-global-v-seed17.mp4
 bash "$RECIPE_DIR/run.sh" bf16 17 bf16-seed17.mp4
 ```
 
@@ -85,7 +87,7 @@ CUDA_VISIBLE_DEVICES=0 python "$RECIPE_DIR/src/verify_hadamard.py"
 | --- | --- | --- |
 | `MODEL` / `--model` | Local `Wan2.2-T2V-A14B-Diffusers` | Load the original Wan checkpoint with its high- and low-noise DiT experts. The launcher runs offline. |
 | `--prompt`, `--negative-prompt` | Fixed boxing-cat prompt and fixed negative prompt | Both runs use identical text conditioning. The exact strings are in the launcher. |
-| `--seed` | `17` | Initializes the random generator to compare both attention paths from the same starting noise. |
+| `--seed` | `17` | Initializes the random generator. Use the same seed for the recipe and BF16 reference. Follow-up seeds are `23` and `99`. |
 | `--width`, `--height`, `--num-frames`, `--fps` | `1280`, `720`, `81`, `16` | Set the video dimensions, frame count, and playback frame rate. |
 | `--num-inference-steps` | `40` | Number of denoising steps. |
 | `--flow-shift` | `5.0` | Shifts the scheduler’s timestep schedule for this 720p experiment. |
@@ -97,7 +99,7 @@ CUDA_VISIBLE_DEVICES=0 python "$RECIPE_DIR/src/verify_hadamard.py"
 | `--init-timeout`, `--stage-init-timeout` | `2400` seconds each | Set the orchestration and stage startup time limits. For slow model storage, override them with `SAV3_INIT_TIMEOUT` and `SAV3_STAGE_INIT_TIMEOUT`. |
 | `--output` | Third argument to `run.sh` | Sets the output MP4 path. It defaults to `<variant>-seed<seed>.mp4`. |
 
-The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-smooth-qk-hadamard`. Use the resolved attention backend messages to confirm the self- and cross-attention routes. Run `ffprobe` on both MP4s to confirm 1280×720, 81 frames, and 16 fps before comparing frames 1, 41, and 81.
+The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-center-global-qk-hadamard`. Use the resolved attention backend messages to confirm the self- and cross-attention routes. Run `ffprobe` on both MP4s to confirm 1280×720, 81 frames, and 16 fps before comparing frames 1, 41, and 81.
 
 ## Source map
 
@@ -105,4 +107,4 @@ The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-smooth-qk-hadamard`.
 - [Recipe dispatch and vLLM-Omni integration](src/run_wan.py)
 - [Triton QDQ, P normalization, and V mean restoration](src/sage3_e5m3_quality.py)
 - [Q/K Hadamard rotation](src/hadamard.py)
-- [SageAttention experiment commit with K/V reordering and V centering](https://github.com/changwangss/SageAttention/commit/682a77530ffb4d86a1ddfccd8603ef521eeddfd1)
+- [Pinned SageAttention experiment commit](https://github.com/changwangss/SageAttention/commit/682a77530ffb4d86a1ddfccd8603ef521eeddfd1)

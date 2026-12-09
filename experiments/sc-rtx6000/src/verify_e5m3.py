@@ -22,6 +22,16 @@ for group_size in (16, 32):
             result = sageattn3_e5m3(query, key, value, group_size=group_size)
             torch.testing.assert_close(result, torch.full_like(query, 6.0), atol=0.03125, rtol=0)
 
+            shifted = torch.full_like(key, 6.0)
+            shifted[..., 0, :] = 0
+            shifted[..., 1, :] = 12
+            global_centered = sageattn3_e5m3(
+                query, key, shifted, group_size=group_size, p_normalization=True,
+                value_smoothing=True, value_smoothing_global=True,
+            )
+            residual_only = sageattn3_e5m3(query, key, shifted - 6, group_size=group_size)
+            torch.testing.assert_close(global_centered.float(), residual_only.float() + 6, atol=0.04, rtol=0)
+
             # Distinct means verify the batch, head, key tile and output channel indexing.
             tiles = (kv_tokens + 127) // 128
             means = torch.randn(2, 3, tiles, features, generator=generator, device="cuda",
@@ -33,4 +43,4 @@ for group_size in (16, 32):
             result = sageattn3_e5m3(query, key, value, group_size=group_size, value_smoothing=True)
             expected = value.float().mean(dim=-2, keepdim=True).to(value.dtype).expand_as(result)
             torch.testing.assert_close(result, expected, atol=0.008, rtol=0.008)
-            print(f"group_size={group_size}, head_dim={features}, Q={q_tokens}, KV={kv_tokens}: both invariants passed", flush=True)
+            print(f"group_size={group_size}, head_dim={features}, Q={q_tokens}, KV={kv_tokens}: all invariants passed", flush=True)

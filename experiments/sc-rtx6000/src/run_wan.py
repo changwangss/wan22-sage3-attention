@@ -30,8 +30,10 @@ settings = {
     "v-only": (False, True),
     "v-smooth": (True, True),
     "v-center-only": (True, True),
+    "v-center-global": (True, True),
 }
-if method not in settings or (method == "v-center-only" and block is not None):
+if (method not in settings or (method == "v-center-only" and block is not None)
+        or (method == "v-center-global" and block is None)):
     raise ValueError(f"Unknown Sage3 quality variant: {variant}")
 
 p_normalization, value_smoothing = settings[method]
@@ -43,6 +45,7 @@ if block is not None:
         group_size=int(block.removeprefix("block")),
         p_normalization=p_normalization,
         value_smoothing=value_smoothing,
+        value_smoothing_global=method == "v-center-global",
     )
 else:
     # Native quality wheels built before the switch use the same normalized default.
