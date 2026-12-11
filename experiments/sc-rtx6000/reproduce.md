@@ -17,7 +17,7 @@ Global V centering requires `+P`. The PV numerator and denominator use the same 
 The experiment used four NVIDIA RTX PRO 6000 Blackwell Server Edition GPUs (SM120), Linux x86-64, Python 3.12, CUDA 13.0, PyTorch 2.14.0+cu130, vLLM 0.34.0, and cuDNN 9.25.1. Use the CUDA 13.0 toolkit and a compiler with C++20 support to build SageAttention.
 
 ```bash
-git clone --branch sc-rtx6000 https://github.com/changwangss/wan22-sage3-attention.git
+git clone --branch main https://github.com/changwangss/wan22-sage3-attention.git
 cd wan22-sage3-attention
 export RECIPE_DIR="$PWD/experiments/sc-rtx6000"
 
@@ -108,8 +108,6 @@ Use the original BF16 Linear weights and the same four GPUs and generation setti
 Run the following commands from the repository root after completing the setup above.
 
 ```bash
-git fetch origin sc-rtx6000-softmax-exp-ab
-git switch sc-rtx6000-softmax-exp-ab
 for mode in fp32 bf16 fp16 tf32-rounded; do
     SAV3_EXP_MODE="$mode" bash "$RECIPE_DIR/run.sh" \
         block16-v-center-global-qk-hadamard 17 "seed17-exp-$mode.mp4"
