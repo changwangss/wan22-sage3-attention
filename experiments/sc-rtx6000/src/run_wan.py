@@ -37,17 +37,24 @@ if (method not in settings or (method == "v-center-only" and block is not None)
     raise ValueError(f"Unknown Sage3 quality variant: {variant}")
 
 p_normalization, value_smoothing = settings[method]
+exp_mode = os.environ.get("SAV3_EXP_MODE", "fp32")
 if block is not None:
-    from sage3_e5m3_quality import sageattn3_e5m3
+    from sage3_e5m3_quality import SOFTMAX_EXP_MODES, sageattn3_e5m3
 
+    if exp_mode not in SOFTMAX_EXP_MODES:
+        raise ValueError(f"Unknown SAV3_EXP_MODE {exp_mode!r}. Expected one of {SOFTMAX_EXP_MODES}.")
     attention = partial(
         sageattn3_e5m3,
         group_size=int(block.removeprefix("block")),
         p_normalization=p_normalization,
         value_smoothing=value_smoothing,
         value_smoothing_global=method == "v-center-global",
+        exp_mode=exp_mode,
     )
+    print(f"SAV3_SOFTMAX_EXP={exp_mode}", flush=True)
 else:
+    if exp_mode != "fp32":
+        raise ValueError("SAV3_EXP_MODE selects the exponent in the NVFP4+ Triton backend.")
     # Native quality wheels built before the switch use the same normalized default.
     options = {"value_smoothing": value_smoothing}
     if not p_normalization:

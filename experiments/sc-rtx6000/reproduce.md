@@ -101,6 +101,30 @@ CUDA_VISIBLE_DEVICES=0 python "$RECIPE_DIR/src/verify_hadamard.py"
 
 The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-center-global-qk-hadamard`. Use the resolved attention backend messages to confirm the self- and cross-attention routes. Run `ffprobe` on both MP4s to confirm 1280×720, 81 frames, and 16 fps before comparing frames 1, 41, and 81.
 
+## Softmax exp precision comparison
+
+Use the original BF16 Linear weights and the same four GPUs and generation settings for all four variants. The switch changes both exponentials in the online softmax. Logits, the online denominator, and PV accumulation still use FP32. P and V still enter PV as BF16 after quantization and dequantization.
+
+Run the following commands from the repository root after completing the setup above.
+
+```bash
+git fetch origin sc-rtx6000-softmax-exp-ab
+git switch sc-rtx6000-softmax-exp-ab
+for mode in fp32 bf16 fp16 tf32-rounded; do
+    SAV3_EXP_MODE="$mode" bash "$RECIPE_DIR/run.sh" \
+        block16-v-center-global-qk-hadamard 17 "seed17-exp-$mode.mp4"
+done
+```
+
+| `SAV3_EXP_MODE` | Exponential |
+| --- | --- |
+| `fp32` (default) | Triton `tl.exp` with FP32 input and output |
+| `bf16` | Convert the base-2 exponent to BF16 and use `ex2.approx.ftz.bf16` |
+| `fp16` | Convert the base-2 exponent to FP16 and use `ex2.approx.f16` |
+| `tf32-rounded` | Round the base-2 exponent and FP32 `exp2` result to TF32 precision |
+
+The launcher logs `SAV3_SOFTMAX_EXP` for each worker. The low-precision results return to FP32 before the rest of the online-softmax calculations.
+
 ## Source map
 
 - [Launcher and inference parameters](run.sh)
