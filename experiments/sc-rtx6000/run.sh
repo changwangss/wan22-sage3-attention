@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 || ! "$2" =~ ^[0-9]+$ ]]; then
-    echo 'Usage: bash run.sh {block16-v-smooth-qk-hadamard|bf16} SEED [OUTPUT.mp4]' >&2
+    echo 'Usage: bash run.sh {block16-v-center-global-qk-hadamard|block16-v-smooth-qk-hadamard|bf16} SEED [OUTPUT.mp4]' >&2
     exit 2
 fi
 
@@ -12,7 +12,7 @@ output="$(realpath -m -- "${3:-$variant-seed$seed.mp4}")"
 directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$variant" in
-    block16-v-smooth-qk-hadamard|bf16) ;;
+    block16-v-center-global-qk-hadamard|block16-v-smooth-qk-hadamard|bf16) ;;
     *) printf 'Unknown recipe: %s\n' "$variant" >&2; exit 2 ;;
 esac
 
@@ -27,7 +27,7 @@ fi
 
 model="$(realpath -e -- "$MODEL")"
 if [[ "$variant" != bf16 ]]; then
-    : "${SAGE3_QUALITY_RUNTIME:?Set SAGE3_QUALITY_RUNTIME to the patched SageAttention installation}"
+    : "${SAGE3_QUALITY_RUNTIME:?Set SAGE3_QUALITY_RUNTIME to the SageAttention experiment runtime}"
     SAGE3_QUALITY_RUNTIME="$(realpath -e -- "$SAGE3_QUALITY_RUNTIME")"
 fi
 cd -- "$VLLM_OMNI_DIR"

@@ -5,17 +5,19 @@
 | Switch | Behavior |
 | --- | --- |
 | +P | Use the sum of the dequantized P values consumed by PV as the softmax denominator. |
-| +V | Reorder K and V together by V similarity, center V within 128-token tiles, and restore the tile means in PV. |
+| +V | Keep the original token order. Compute one FP32 mean per batch, head, and channel across the full V sequence. Subtract it before V quantization and restore it once after PV normalization. |
 | +QK Hadamard | Apply the same signed, normalized Hadamard rotation to Q and K after RoPE and before quantization. The rotation preserves exact QK dot products before rounding. |
 
 The self-attention recipe also retains Sage3’s Q/K mean subtraction and corresponding logit correction. Q/K/V use per-group scales with global scaling effectively ×1. P uses the running online-softmax row maximum, a per-group scale, and the fixed dequantization factor `1 / (114688 × 6)`.
+
+Global V centering requires `+P`. The PV numerator and denominator use the same dequantized P weights, so their weight sum cancels in the mean correction. V and the quantization input remain BF16 in device memory, and just the compact `[batch, heads, head_dim]` mean is stored in FP32. The V mean is a centering offset independent of quantization scales.
 
 ## 1. Get the code and install vLLM-Omni
 
 The experiment used four NVIDIA RTX PRO 6000 Blackwell Server Edition GPUs (SM120), Linux x86-64, Python 3.12, CUDA 13.0, PyTorch 2.14.0+cu130, vLLM 0.34.0, and cuDNN 9.25.1. Use the CUDA 13.0 toolkit and a compiler with C++20 support to build SageAttention.
 
 ```bash
-git clone --branch sc-rtx6000 https://github.com/changwangss/wan22-sage3-attention.git
+git clone --branch main https://github.com/changwangss/wan22-sage3-attention.git
 cd wan22-sage3-attention
 export RECIPE_DIR="$PWD/experiments/sc-rtx6000"
 
@@ -36,18 +38,17 @@ export LD_LIBRARY_PATH="$CUDNN_RUNTIME/nvidia/cudnn/lib${LD_LIBRARY_PATH:+:$LD_L
 python -c 'import torch; assert torch.backends.cudnn.version() == 92501'
 ```
 
-## 2. Build the patched SageAttention runtime
+## 2. Build the SageAttention experiment branch
 
-Set `CUDA_HOME` to your CUDA 13.0 toolkit. Use a separate installation target so the launcher can select this build explicitly.
+Set `CUDA_HOME` to your CUDA 13.0 toolkit. The `sc-rtx6000` fork branch contains the experiment changes on top of SageAttention `d1a57a5`. Use a separate installation target so the launcher can select this build explicitly. [SageAttention experiment branch](https://github.com/changwangss/SageAttention/tree/sc-rtx6000)
 
 ```bash
 export CUDA_HOME=/path/to/cuda-13.0
 export PATH="$CUDA_HOME/bin:$PATH"
 export SAGE3_QUALITY_RUNTIME="$PWD/sage3-quality-runtime"
 
-git clone https://github.com/thu-ml/SageAttention.git "$PWD/SageAttention"
-git -C SageAttention checkout d1a57a546c3d395b1ffcbeecc66d81db76f3b4b5
-git -C SageAttention apply "$RECIPE_DIR/patches/sage3-quality.patch"
+git clone --branch sc-rtx6000 https://github.com/changwangss/SageAttention.git "$PWD/SageAttention"
+git -C SageAttention checkout 682a77530ffb4d86a1ddfccd8603ef521eeddfd1
 git clone https://github.com/NVIDIA/cutlass.git SageAttention/sageattention3_blackwell/csrc/cutlass
 git -C SageAttention/sageattention3_blackwell/csrc/cutlass checkout 4faf1a1568cf1e4ad8ff71846a13e16f2a6a6f6b
 
@@ -68,7 +69,7 @@ export MODEL=/path/to/Wan2.2-T2V-A14B-Diffusers
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES=0,1,2,3
 
-bash "$RECIPE_DIR/run.sh" block16-v-smooth-qk-hadamard 17 exi-block16-seed17.mp4
+bash "$RECIPE_DIR/run.sh" block16-v-center-global-qk-hadamard 17 exi-block16-global-v-seed17.mp4
 bash "$RECIPE_DIR/run.sh" bf16 17 bf16-seed17.mp4
 ```
 
@@ -86,7 +87,7 @@ CUDA_VISIBLE_DEVICES=0 python "$RECIPE_DIR/src/verify_hadamard.py"
 | --- | --- | --- |
 | `MODEL` / `--model` | Local `Wan2.2-T2V-A14B-Diffusers` | Load the original Wan checkpoint with its high- and low-noise DiT experts. The launcher runs offline. |
 | `--prompt`, `--negative-prompt` | Fixed boxing-cat prompt and fixed negative prompt | Both runs use identical text conditioning. The exact strings are in the launcher. |
-| `--seed` | `17` | Initializes the random generator to compare both attention paths from the same starting noise. |
+| `--seed` | `17` | Initializes the random generator. Use the same seed for the recipe and BF16 reference. Follow-up seeds are `23` and `99`. |
 | `--width`, `--height`, `--num-frames`, `--fps` | `1280`, `720`, `81`, `16` | Set the video dimensions, frame count, and playback frame rate. |
 | `--num-inference-steps` | `40` | Number of denoising steps. |
 | `--flow-shift` | `5.0` | Shifts the scheduler’s timestep schedule for this 720p experiment. |
@@ -98,7 +99,29 @@ CUDA_VISIBLE_DEVICES=0 python "$RECIPE_DIR/src/verify_hadamard.py"
 | `--init-timeout`, `--stage-init-timeout` | `2400` seconds each | Set the orchestration and stage startup time limits. For slow model storage, override them with `SAV3_INIT_TIMEOUT` and `SAV3_STAGE_INIT_TIMEOUT`. |
 | `--output` | Third argument to `run.sh` | Sets the output MP4 path. It defaults to `<variant>-seed<seed>.mp4`. |
 
-The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-smooth-qk-hadamard`. Use the resolved attention backend messages to confirm the self- and cross-attention routes. Run `ffprobe` on both MP4s to confirm 1280×720, 81 frames, and 16 fps before comparing frames 1, 41, and 81.
+The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-center-global-qk-hadamard`. Use the resolved attention backend messages to confirm the self- and cross-attention routes. Run `ffprobe` on both MP4s to confirm 1280×720, 81 frames, and 16 fps before comparing frames 1, 41, and 81.
+
+## Softmax exp precision comparison
+
+Use the original BF16 Linear weights and the same four GPUs and generation settings for all four variants. The switch changes both exponentials in the online softmax. Logits, the online denominator, and PV accumulation still use FP32. P and V still enter PV as BF16 after quantization and dequantization.
+
+Run the following commands from the repository root after completing the setup above.
+
+```bash
+for mode in fp32 bf16 fp16 tf32-rounded; do
+    SAV3_EXP_MODE="$mode" bash "$RECIPE_DIR/run.sh" \
+        block16-v-center-global-qk-hadamard 17 "seed17-exp-$mode.mp4"
+done
+```
+
+| `SAV3_EXP_MODE` | Exponential |
+| --- | --- |
+| `fp32` (default) | Triton `tl.exp` with FP32 input and output |
+| `bf16` | Convert the base-2 exponent to BF16 and use `ex2.approx.ftz.bf16` |
+| `fp16` | Convert the base-2 exponent to FP16 and use `ex2.approx.f16` |
+| `tf32-rounded` | Round the base-2 exponent and FP32 `exp2` result to TF32 precision |
+
+The launcher logs `SAV3_SOFTMAX_EXP` for each worker. The low-precision results return to FP32 before the rest of the online-softmax calculations.
 
 ## Source map
 
@@ -106,4 +129,4 @@ The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-smooth-qk-hadamard`.
 - [Recipe dispatch and vLLM-Omni integration](src/run_wan.py)
 - [Triton QDQ, P normalization, and V mean restoration](src/sage3_e5m3_quality.py)
 - [Q/K Hadamard rotation](src/hadamard.py)
-- [SageAttention patch with K/V reordering and V centering](patches/sage3-quality.patch)
+- [Pinned SageAttention experiment commit](https://github.com/changwangss/SageAttention/commit/682a77530ffb4d86a1ddfccd8603ef521eeddfd1)
