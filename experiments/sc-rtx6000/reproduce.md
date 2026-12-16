@@ -69,7 +69,7 @@ export MODEL=/path/to/Wan2.2-T2V-A14B-Diffusers
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES=0,1,2,3
 
-bash "$RECIPE_DIR/run.sh" block16-v-center-global-qk-hadamard 17 exi-block16-global-v-seed17.mp4
+SAV3_Q_SMOOTH=0 bash "$RECIPE_DIR/run.sh" block16-v-center-global-qk-hadamard 17 exi-block16-global-v-seed17.mp4
 bash "$RECIPE_DIR/run.sh" bf16 17 bf16-seed17.mp4
 ```
 
@@ -96,10 +96,11 @@ CUDA_VISIBLE_DEVICES=0 python "$RECIPE_DIR/src/verify_hadamard.py"
 | `--ulysses-degree`, `--tensor-parallel-size`, `--ring-degree` | `4`, `1`, `1` | Shard the attention sequence across four GPUs with Ulysses, with tensor parallelism and ring sequence parallelism disabled. |
 | `--enforce-eager` | Enabled | Runs the model in eager mode with `torch.compile` disabled. |
 | `--diffusion-attention-config` | Recipe self-attention on `SAGE_ATTN_3`, default `CUDNN_ATTN` | The wrapper routes `SAGE_ATTN_3` to the patched Triton recipe. The BF16 reference uses `CUDNN_ATTN` for both attention roles. |
+| `SAV3_Q_SMOOTH` | `1` by default. Set `0` for the selected recipe. | A value of `0` skips 128-token Q centering and the Q-mean logit correction. K uses its full-sequence mean in both modes. The recipe variant controls Q/K Hadamard. |
 | `--init-timeout`, `--stage-init-timeout` | `2400` seconds each | Set the orchestration and stage startup time limits. For slow model storage, override them with `SAV3_INIT_TIMEOUT` and `SAV3_STAGE_INIT_TIMEOUT`. |
 | `--output` | Third argument to `run.sh` | Sets the output MP4 path. It defaults to `<variant>-seed<seed>.mp4`. |
 
-The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-center-global-qk-hadamard`. Use the resolved attention backend messages to confirm the self- and cross-attention routes. Run `ffprobe` on both MP4s to confirm 1280×720, 81 frames, and 16 fps before comparing frames 1, 41, and 81.
+The recipe run logs `SAGE_ATTN_3 quality variant: block16-v-center-global-qk-hadamard` and `SAV3_Q_SMOOTH=0` for the selected configuration above. The launcher defaults to `SAV3_Q_SMOOTH=1` when the variable is unset. Use the resolved attention backend messages to confirm the self- and cross-attention routes. Run `ffprobe` on both MP4s to confirm 1280×720, 81 frames, and 16 fps before comparing frames 1, 41, and 81.
 
 ## Softmax exp precision comparison
 
@@ -109,7 +110,7 @@ Run the following commands from the repository root after completing the setup a
 
 ```bash
 for mode in fp32 bf16 fp16 tf32-rounded; do
-    SAV3_EXP_MODE="$mode" bash "$RECIPE_DIR/run.sh" \
+    SAV3_Q_SMOOTH=1 SAV3_EXP_MODE="$mode" bash "$RECIPE_DIR/run.sh" \
         block16-v-center-global-qk-hadamard 17 "seed17-exp-$mode.mp4"
 done
 ```

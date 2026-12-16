@@ -48,7 +48,7 @@ def _qdq_rows(inputs, outputs, elements: tl.constexpr, BLOCK: tl.constexpr):
 def _attention(
     Q, K, V, Delta, Out,
     Q_LEN: tl.constexpr, K_LEN: tl.constexpr, Q_PAD: tl.constexpr, K_PAD: tl.constexpr,
-    D: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
+    D: tl.constexpr, M: tl.constexpr, N: tl.constexpr, Q_SMOOTH: tl.constexpr,
 ):
     block = tl.program_id(0)
     head = tl.program_id(1)
@@ -59,7 +59,8 @@ def _attention(
     q = tl.load(Q + q_offset)
     k_ptr = K + head * K_PAD * D + cols[None, :] * D + dim[:, None]
     v_ptr = V + head * K_PAD * D + cols[:, None] + dim[None, :] * K_PAD
-    delta_ptr = Delta + (head * (Q_PAD // 128) + block * M // 128) * K_PAD + cols
+    if Q_SMOOTH:
+        delta_ptr = Delta + (head * (Q_PAD // 128) + block * M // 128) * K_PAD + cols
     maximum = tl.full((M,), -float("inf"), tl.float32)
     denominator = tl.full((M,), 0, tl.float32)
     output = tl.full((M, D), 0, tl.float32)
@@ -69,8 +70,11 @@ def _attention(
         offset = tile * N
         k = tl.load(k_ptr + offset * D)
         v = tl.load(v_ptr + offset)
-        correction = tl.load(delta_ptr + offset).to(tl.float32)
-        logits = (tl.dot(q, k) + correction[None, :]) * (D ** -0.5)
+        logits = tl.dot(q, k)
+        if Q_SMOOTH:
+            correction = tl.load(delta_ptr + offset).to(tl.float32)
+            logits += correction[None, :]
+        logits *= D ** -0.5
         logits = tl.where(cols[None, :] + offset < K_LEN, logits, -float("inf"))
         new_max = tl.maximum(maximum, tl.max(logits, 1))
         previous = tl.exp(maximum - new_max)
@@ -99,7 +103,7 @@ def quantize_rows(tensor, *, inplace=False):
     return result
 
 
-def sageattn3_e5m3(q, k, v, *, is_causal=False):
+def sageattn3_e5m3(q, k, v, *, is_causal=False, q_smooth=True):
     """Dense BF16 B,H,S,D input, using E2M1/UE5M3 rounding for Q/K/P/V."""
     if is_causal or q.ndim != 4 or q.shape[-1] not in (64, 128):
         raise ValueError("Expected noncausal rank-4 attention with head dimension 64 or 128")
@@ -115,17 +119,19 @@ def sageattn3_e5m3(q, k, v, *, is_causal=False):
 
     q_len, k_len, dim = q.shape[-2], k.shape[-2], q.shape[-1]
     q_pad, k_pad = tr.cdiv(q_len, 128) * 128, tr.cdiv(k_len, 128) * 128
-    centered_q, mean_q = triton_group_mean(F.pad(q, (0, 0, 0, q_pad - q_len)).contiguous())
+    q_input = F.pad(q, (0, 0, 0, q_pad - q_len)).contiguous()
+    if q_smooth:
+        q_input, mean_q = triton_group_mean(q_input)
     centered_k = F.pad(k - k.mean(dim=-2, keepdim=True), (0, 0, 0, k_pad - k_len)).contiguous()
     value = F.pad(v.transpose(-2, -1), (0, k_pad - k_len)).contiguous()
-    delta = (mean_q @ centered_k.transpose(-2, -1)).contiguous()
+    delta = (mean_q @ centered_k.transpose(-2, -1)).contiguous() if q_smooth else None
     result = torch.empty(q.shape, dtype=q.dtype, device=q.device)
     # Keep the query tile within a single Sage3 mean group.
     m, warps = (128, 8) if dim == 128 else (64, 4)
     n = 128
     _attention[(tr.cdiv(q_len, m), q.shape[0] * q.shape[1])](
-        quantize_rows(centered_q, inplace=True), quantize_rows(centered_k, inplace=True),
+        quantize_rows(q_input, inplace=True), quantize_rows(centered_k, inplace=True),
         quantize_rows(value, inplace=True), delta, result,
-        q_len, k_len, q_pad, k_pad, dim, m, n, num_warps=warps, num_stages=2,
+        q_len, k_len, q_pad, k_pad, dim, m, n, q_smooth, num_warps=warps, num_stages=2,
     )
     return result
