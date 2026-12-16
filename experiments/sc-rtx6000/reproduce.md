@@ -1,14 +1,15 @@
 # Reproduce SAV3 NVFP4+ Block 16 +P +V +QK Hadamard
 
-**SAV3 NVFP4+ Block 16 +P +V +QK Hadamard** emulates E2M1 quantization of Q, K, P, and V with one UE5M3 scale per 16 values. Triton performs QK and PV with BF16 operands after dequantization. Cross-attention uses BF16 cuDNN.
+**SAV3 NVFP4+ Block 16 +P +V +QK Hadamard with Q Smooth off** emulates E2M1 quantization of Q, K, P, and V with one UE5M3 scale per 16 values. Triton performs QK and PV with BF16 operands after dequantization. Cross-attention uses BF16 cuDNN.
 
 | Switch | Behavior |
 | --- | --- |
 | +P | Use the sum of the dequantized P values consumed by PV as the softmax denominator. |
 | +V | Keep the original token order. Compute one FP32 mean per batch, head, and channel across the full V sequence. Subtract it before V quantization and restore it once after PV normalization. |
 | +QK Hadamard | Apply the same signed, normalized Hadamard rotation to Q and K after RoPE and before quantization. The rotation preserves exact QK dot products before rounding. |
+| Q Smooth off (`SAV3_Q_SMOOTH=0`) | Skip the 128-token Q centering and Q-mean logit correction used by Native Sage3. After Hadamard, Q goes directly to quantization. K still subtracts one mean per batch, head, and channel across the full K sequence. |
 
-The self-attention recipe also retains Sage3’s Q/K mean subtraction and corresponding logit correction. Q/K/V use per-group scales with global scaling effectively ×1. P uses the running online-softmax row maximum, a per-group scale, and the fixed dequantization factor `1 / (114688 × 6)`.
+The recommended recipe explicitly sets `SAV3_Q_SMOOTH=0`. The NVFP4+ launcher defaults to `1` when the variable is unset. Q/K/V use per-group scales with global scaling effectively ×1. P uses the running online-softmax row maximum, a per-group scale, and the fixed dequantization factor `1 / (114688 × 6)`.
 
 Global V centering requires `+P`. The PV numerator and denominator use the same dequantized P weights, so their weight sum cancels in the mean correction. V and the quantization input remain BF16 in device memory, and just the compact `[batch, heads, head_dim]` mean is stored in FP32. The V mean is a centering offset independent of quantization scales.
 
@@ -61,8 +62,6 @@ uv pip install setuptools wheel packaging ninja
 ```
 
 ## 3. Run the recipe and its BF16 reference
-
-Native Sage3 centers Q in groups of 128 tokens and adds a Q-mean correction to the attention logits. The selected NVFP4+ Block 16 recipe skips both operations. It rotates Q with Q/K Hadamard and sends it directly to quantization. K still uses full-sequence centering.
 
 Download `Wan-AI/Wan2.2-T2V-A14B-Diffusers` to a local directory. Select four idle GPUs for Ulysses parallelism. Both commands use the same boxing-cat prompt, seed, 1280×720 resolution, 81 frames, 16 fps, and 40 denoising steps.
 
