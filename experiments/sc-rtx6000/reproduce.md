@@ -62,6 +62,8 @@ uv pip install setuptools wheel packaging ninja
 
 ## 3. Run the recipe and its BF16 reference
 
+Native Sage3 centers Q in groups of 128 tokens and adds a Q-mean correction to the attention logits. The selected NVFP4+ Block 16 recipe skips both operations. It rotates Q with Q/K Hadamard and sends it directly to quantization. K still uses full-sequence centering.
+
 Download `Wan-AI/Wan2.2-T2V-A14B-Diffusers` to a local directory. Select four idle GPUs for Ulysses parallelism. Both commands use the same boxing-cat prompt, seed, 1280×720 resolution, 81 frames, 16 fps, and 40 denoising steps.
 
 ```bash
