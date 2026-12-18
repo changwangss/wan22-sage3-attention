@@ -63,6 +63,26 @@ else:
         raise ValueError("SAV3_EXP_MODE selects the exponent in the NVFP4+ Triton backend.")
     # Native quality wheels built before the switch use the same normalized default.
     options = {"value_smoothing": value_smoothing}
+    native_precision_keys = ("SAV3_NATIVE_EXP_MODE", "SAV3_ROW_SUM_DTYPE", "SAV3_ROW_SUM_REDUCTION")
+    if any(key in os.environ for key in native_precision_keys):
+        native_exp = os.environ.get("SAV3_NATIVE_EXP_MODE", "bf16")
+        row_sum_dtype = os.environ.get("SAV3_ROW_SUM_DTYPE", "fp32")
+        reduction = os.environ.get("SAV3_ROW_SUM_REDUCTION", "sequential")
+        if native_exp not in {"bf16", "tf32-rounded"}:
+            raise ValueError("SAV3_NATIVE_EXP_MODE must be bf16 or tf32-rounded")
+        if row_sum_dtype not in {"fp32", "bf16", "tf32"}:
+            raise ValueError("SAV3_ROW_SUM_DTYPE must be fp32, bf16, or tf32")
+        if reduction not in {"sequential", "tile128"}:
+            raise ValueError("SAV3_ROW_SUM_REDUCTION must be sequential or tile128")
+        options.update(
+            tf32_exp=native_exp == "tf32-rounded",
+            bf16_row_sum=row_sum_dtype == "bf16",
+            tf32_row_sum=row_sum_dtype == "tf32",
+            tile_row_sum=reduction == "tile128",
+        )
+        print(f"SAV3_NATIVE_EXP_MODE={native_exp}", flush=True)
+        print(f"SAV3_ROW_SUM_DTYPE={row_sum_dtype}", flush=True)
+        print(f"SAV3_ROW_SUM_REDUCTION={reduction}", flush=True)
     if not p_normalization:
         options["p_normalization"] = False
     if method == "v-center-only":

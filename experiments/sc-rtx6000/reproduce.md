@@ -132,3 +132,5 @@ The launcher logs `SAV3_SOFTMAX_EXP` for each worker. The low-precision results 
 - [Triton QDQ, P normalization, and V mean restoration](src/sage3_e5m3_quality.py)
 - [Q/K Hadamard rotation](src/hadamard.py)
 - [Pinned SageAttention experiment commit](https://github.com/changwangss/SageAttention/commit/682a77530ffb4d86a1ddfccd8603ef521eeddfd1)
+
+For the separate Native Sage3 BF16/TF32 softmax and tile row-sum experiments, see [Native Sage3 low-precision softmax row sum](native-softmax-row-sum.md).
