@@ -47,9 +47,14 @@ if block is not None:
     q_smooth = os.environ.get("SAV3_Q_SMOOTH", "1")
     if q_smooth not in {"0", "1"}:
         raise ValueError(f"Invalid SAV3_Q_SMOOTH {q_smooth!r}. Expected 0 or 1.")
+    group_size = int(block.removeprefix("block"))
+    p_block_size = os.environ.get("SAV3_P_BLOCK_SIZE", str(group_size))
+    if p_block_size not in {"16", "32"}:
+        raise ValueError(f"Invalid SAV3_P_BLOCK_SIZE {p_block_size!r}. Expected 16 or 32.")
     attention = partial(
         sageattn3_e5m3,
-        group_size=int(block.removeprefix("block")),
+        group_size=group_size,
+        p_group_size=int(p_block_size),
         p_normalization=p_normalization,
         value_smoothing=value_smoothing,
         value_smoothing_global=method == "v-center-global",
@@ -58,6 +63,7 @@ if block is not None:
     )
     print(f"SAV3_SOFTMAX_EXP={exp_mode}", flush=True)
     print(f"SAV3_Q_SMOOTH={q_smooth}", flush=True)
+    print(f"SAV3_P_BLOCK_SIZE={p_block_size}", flush=True)
 else:
     if exp_mode != "fp32":
         raise ValueError("SAV3_EXP_MODE selects the exponent in the NVFP4+ Triton backend.")

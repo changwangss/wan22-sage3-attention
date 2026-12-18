@@ -114,7 +114,7 @@ def _attention(
     Q, K, V, Delta, Out, ValueMeans,
     Q_LEN: tl.constexpr, K_LEN: tl.constexpr, Q_PAD: tl.constexpr, K_PAD: tl.constexpr,
     D: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
-    GROUP: tl.constexpr, P_NORMALIZATION: tl.constexpr, VALUE_SMOOTH: tl.constexpr,
+    P_GROUP: tl.constexpr, P_NORMALIZATION: tl.constexpr, VALUE_SMOOTH: tl.constexpr,
     VALUE_GLOBAL_MEAN: tl.constexpr,
     EXP_MODE: tl.constexpr, Q_SMOOTH: tl.constexpr,
 ):
@@ -149,7 +149,7 @@ def _attention(
         probabilities = _softmax_exp(logits - new_max[:, None], EXP_MODE)
 
         # Use the same dequantized BF16 probabilities in the dot and denominator.
-        p = probabilities.reshape(M, N // GROUP, GROUP)
+        p = probabilities.reshape(M, N // P_GROUP, P_GROUP)
         p_scale = tl.max(p, axis=2)
         p_multiplier = tl.where(p_scale > 0, 6.0 / p_scale, 0.0)
         rounded_scale = ue5m3_round(p_scale * 114688.0)
@@ -187,10 +187,15 @@ def quantize_rows(tensor, group_size):
 def sageattn3_e5m3(
     q, k, v, *, group_size, p_normalization=True, value_smoothing=False,
     value_smoothing_global=False, is_causal=False, exp_mode="fp32", q_smooth=True,
+    p_group_size=None,
 ):
-    """Dense BF16 B,H,S,D input, using E2M1/UE5M3 rounding for Q/K/P/V."""
+    """Dense BF16 B,H,S,D input, using E2M1/UE5M3 rounding with optional separate P groups."""
     if group_size not in (16, 32):
         raise ValueError("Expected group_size 16 or 32")
+    if p_group_size is None:
+        p_group_size = group_size
+    if p_group_size not in (16, 32):
+        raise ValueError("Expected p_group_size 16 or 32")
     if exp_mode not in SOFTMAX_EXP_MODES:
         raise ValueError(f"Unknown softmax exp mode {exp_mode!r}. Expected one of {SOFTMAX_EXP_MODES}.")
     if is_causal or q.ndim != 4 or q.shape[-1] not in (64, 128):
@@ -230,7 +235,7 @@ def sageattn3_e5m3(
         quantize_rows(q_input, group_size), quantize_rows(centered_k, group_size),
         quantize_rows(value, group_size), delta, result,
         value_means if value_smoothing else result,
-        q_len, k_len, q_pad, k_pad, dim, m, n, group_size, p_normalization, value_smoothing,
+        q_len, k_len, q_pad, k_pad, dim, m, n, p_group_size, p_normalization, value_smoothing,
         value_smoothing_global, exp_mode, q_smooth,
         num_warps=warps, num_stages=2,
     )

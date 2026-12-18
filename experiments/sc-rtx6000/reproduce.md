@@ -74,6 +74,13 @@ SAV3_Q_SMOOTH=0 bash "$RECIPE_DIR/run.sh" block16-v-center-global-qk-hadamard 17
 bash "$RECIPE_DIR/run.sh" bf16 17 bf16-seed17.mp4
 ```
 
+To compare P Block 32 with the selected recipe, keep Q/K/V at Block 16 and change only the P block size.
+
+```bash
+SAV3_Q_SMOOTH=0 SAV3_P_BLOCK_SIZE=32 bash "$RECIPE_DIR/run.sh" \
+    block16-v-center-global-qk-hadamard 17 exi-qkv16-p32-seed17.mp4
+```
+
 To check the kernels independently on one idle SM120 GPU, run the included numerical checks.
 
 ```bash
@@ -98,6 +105,7 @@ CUDA_VISIBLE_DEVICES=0 python "$RECIPE_DIR/src/verify_hadamard.py"
 | `--enforce-eager` | Enabled | Runs the model in eager mode with `torch.compile` disabled. |
 | `--diffusion-attention-config` | Recipe self-attention on `SAGE_ATTN_3`, default `CUDNN_ATTN` | The wrapper routes `SAGE_ATTN_3` to the patched Triton recipe. The BF16 reference uses `CUDNN_ATTN` for both attention roles. |
 | `SAV3_Q_SMOOTH` | `1` by default. Set `0` for the selected recipe. | A value of `0` skips 128-token Q centering and the Q-mean logit correction. K uses its full-sequence mean in both modes. The recipe variant controls Q/K Hadamard. |
+| `SAV3_P_BLOCK_SIZE` | Defaults to the Q/K/V block size. | Set `32` to quantize each group of 32 P weights along the key sequence with one UE5M3 scale. The Q/K/V block size follows the recipe variant. |
 | `--init-timeout`, `--stage-init-timeout` | `2400` seconds each | Set the orchestration and stage startup time limits. For slow model storage, override them with `SAV3_INIT_TIMEOUT` and `SAV3_STAGE_INIT_TIMEOUT`. |
 | `--output` | Third argument to `run.sh` | Sets the output MP4 path. It defaults to `<variant>-seed<seed>.mp4`. |
 
