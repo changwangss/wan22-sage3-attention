@@ -49,3 +49,88 @@ CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$SAGE3_QUALITY_RUNTIME${PYTHONPATH:+:$PYTHONP
 ```
 
 The default for `SAV3_ROW_SUM_REDUCTION` is `sequential` for backward compatibility. Set `tile128` explicitly for the revised low-precision recipe. When these native precision variables are unset, the launcher uses the existing Native Sage3 wheel's default behavior. These switches are for the Native CUDA backend; `SAV3_EXP_MODE` controls the NVFP4+ Triton exp experiment.
+
+## BF16 row sum with 512 P values per thread
+
+The grouped kernel accumulates each thread's 32 P values inside a 128-token K tile, then combines 16 consecutive tile sums before updating the persistent row sum. Both the tile and group additions and the persistent row sum use BF16 arithmetic. When the online maximum changes, both accumulators are rescaled. The final partial group is flushed before the four-thread reduction. The original pre-quantization P normalization, FP4 MMA, and Q/K centering are retained.
+
+The first five VBench Imaging Quality samples with BF16 exp have the following results. The full 93-prompt evaluation is pending.
+
+| Row sum | Mean Imaging Quality (0–100) | Mean SSIM vs. FP32 row sum |
+| --- | ---: | ---: |
+| FP32 | 73.5524 | 1.0000 |
+| BF16, 32 P/thread | 70.9849 | 0.6028 |
+| BF16, 512 P/thread | 72.7701 | 0.8126 |
+
+At 75,600 K/V tokens, the 512-P group reduces relative L2 error against the same-exp FP32 denominator to 0.49% (random), 0.60% (flat logits), and 0.47% (peaked logits).
+
+### Build the grouped Native Sage3 runtime
+
+Follow [the vLLM-Omni installation](reproduce.md#1-get-the-code-and-install-vllm-omni) and use this SageAttention checkout for the native grouped-row-sum experiment. Build into a separate runtime directory. The CUDA source is pinned to [04dcff64](https://github.com/changwangss/SageAttention/commit/04dcff64b4f2998a353973c942c59e6015b02077).
+
+```bash
+export SAGE3_NATIVE_SOURCE="$PWD/SageAttention-grouped"
+export SAGE3_QUALITY_RUNTIME="$PWD/sage3-native-grouped-runtime"
+export CUDA_HOME=/path/to/cuda-13.0
+export PATH="$CUDA_HOME/bin:$PATH"
+
+git clone --branch native-sage3-bf16-row-sum https://github.com/changwangss/SageAttention.git "$SAGE3_NATIVE_SOURCE"
+git -C "$SAGE3_NATIVE_SOURCE" checkout 04dcff64b4f2998a353973c942c59e6015b02077
+git clone https://github.com/NVIDIA/cutlass.git "$SAGE3_NATIVE_SOURCE/sageattention3_blackwell/csrc/cutlass"
+git -C "$SAGE3_NATIVE_SOURCE/sageattention3_blackwell/csrc/cutlass" checkout 4faf1a1568cf1e4ad8ff71846a13e16f2a6a6f6b
+
+uv pip install setuptools wheel packaging ninja
+(
+    cd "$SAGE3_NATIVE_SOURCE/sageattention3_blackwell"
+    SAGEATTN3_SM=120 MAX_JOBS=4 uv build --wheel --no-build-isolation --out-dir dist
+    uv pip install --no-deps --target "$SAGE3_QUALITY_RUNTIME" dist/sageattn3-*.whl
+)
+```
+
+### Run the grouped configuration
+
+Select four idle GPUs. The only new control is `SAV3_ROW_SUM_GROUP_TILES=16`. Each thread handles 32 P values per tile, so 16 tiles combine 512 P values per thread. Leave the variable unset for compatibility with previous runtimes, or use `1` on the grouped runtime for the original tile-local reduction. Grouped reduction requires `tile128`, BF16 or TF32 row sum, original P normalization and non-causal attention.
+
+```bash
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export CUDA_VISIBLE_DEVICES=4,5,6,7
+export MODEL=/path/to/Wan2.2-T2V-A14B-Diffusers
+export SAV3_NATIVE_EXP_MODE=bf16
+export SAV3_ROW_SUM_DTYPE=bf16
+export SAV3_ROW_SUM_REDUCTION=tile128
+export SAV3_ROW_SUM_GROUP_TILES=16
+export SAV3_INIT_TIMEOUT=3600 SAV3_STAGE_INIT_TIMEOUT=3600
+export VLLM_OMNI_DLO_DP_WAVE_TIMEOUT=2400
+
+bash "$RECIPE_DIR/run.sh" original 17 native-bf16-group512-seed17.mp4
+```
+
+### VBench 93 prompts
+
+Use the same BF16 Linear, Native SAV3 self-attention, BF16 cuDNN cross-attention, seed 42, 1280 × 720, 81 frames, 16 fps and 40 denoising steps. The [prompt manifest](vbench-dense93/prompts.json) preserves the original 001–093 ordering from the benchmark issue.
+
+```bash
+git clone https://github.com/intel/neural-compressor.git "$PWD/neural-compressor-vbench"
+export DENSE93_INC="$PWD/neural-compressor-vbench"
+git -C "$DENSE93_INC" checkout 05de096d57652cc466dfaba0af9e7cd855435f50
+
+export SAGE3_QUALITY_VARIANT=original
+export HF_HUB_OFFLINE=1 VLLM_QDQ=0
+export PYTHONPATH="$SAGE3_QUALITY_RUNTIME:$VLLM_OMNI_DIR${PYTHONPATH:+:$PYTHONPATH}"
+export DENSE93_OUTPUT="$PWD/dense93-native-bf16-group512"
+
+python "$RECIPE_DIR/vbench-dense93/campaign.py" check
+python -u "$RECIPE_DIR/src/run_wan.py" "$RECIPE_DIR/vbench-dense93/campaign.py" \
+    generate --case original --output "$DENSE93_OUTPUT"
+```
+
+For a five-video smoke run, add `--limit 5` to generate. Subsequently omit the limit to resume the same manifest, retaining existing valid videos. The generator verifies the recorded configuration and each video's decoded frame count, resolution and frame rate before skipping it.
+
+After generation, install the VBench evaluation dependencies using the neural-compressor benchmark's instructions. Use one idle GPU for MUSIQ-SPAQ (Imaging Quality, preprocessing mode `longer`).
+
+```bash
+CUDA_VISIBLE_DEVICES=4 python "$RECIPE_DIR/vbench-dense93/campaign.py" \
+    evaluate --output "$DENSE93_OUTPUT"
+```
+
+The result directory contains the original clips, generation manifest, per-clip score CSV and aggregate summary.

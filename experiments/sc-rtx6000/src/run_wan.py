@@ -63,7 +63,8 @@ else:
         raise ValueError("SAV3_EXP_MODE selects the exponent in the NVFP4+ Triton backend.")
     # Native quality wheels built before the switch use the same normalized default.
     options = {"value_smoothing": value_smoothing}
-    native_precision_keys = ("SAV3_NATIVE_EXP_MODE", "SAV3_ROW_SUM_DTYPE", "SAV3_ROW_SUM_REDUCTION")
+    native_precision_keys = ("SAV3_NATIVE_EXP_MODE", "SAV3_ROW_SUM_DTYPE", "SAV3_ROW_SUM_REDUCTION",
+                             "SAV3_ROW_SUM_GROUP_TILES")
     if any(key in os.environ for key in native_precision_keys):
         native_exp = os.environ.get("SAV3_NATIVE_EXP_MODE", "bf16")
         row_sum_dtype = os.environ.get("SAV3_ROW_SUM_DTYPE", "fp32")
@@ -80,6 +81,15 @@ else:
             tf32_row_sum=row_sum_dtype == "tf32",
             tile_row_sum=reduction == "tile128",
         )
+        group_tiles = os.environ.get("SAV3_ROW_SUM_GROUP_TILES")
+        if group_tiles is not None:
+            group_size = int(group_tiles)
+            if group_size < 1:
+                raise ValueError("SAV3_ROW_SUM_GROUP_TILES must be positive")
+            if group_size > 1 and (reduction != "tile128" or row_sum_dtype == "fp32" or p_normalization):
+                raise ValueError("Grouped row sum requires tile128, BF16/TF32 row sum and original P normalization")
+            options["row_sum_group_tiles"] = group_size
+            print(f"SAV3_ROW_SUM_GROUP_TILES={group_size}", flush=True)
         print(f"SAV3_NATIVE_EXP_MODE={native_exp}", flush=True)
         print(f"SAV3_ROW_SUM_DTYPE={row_sum_dtype}", flush=True)
         print(f"SAV3_ROW_SUM_REDUCTION={reduction}", flush=True)

@@ -1,0 +1,377 @@
+{
+  "source": "https://github.com/yiliu30/bench-omni-wan/issues/4#issuecomment-5673012918",
+  "prompts": [
+    {
+      "id": "001",
+      "prompt": "Close up of grapes on a rotating table."
+    },
+    {
+      "id": "002",
+      "prompt": "Turtle swimming in ocean."
+    },
+    {
+      "id": "003",
+      "prompt": "A storm trooper vacuuming the beach."
+    },
+    {
+      "id": "004",
+      "prompt": "A panda standing on a surfboard in the ocean in sunset."
+    },
+    {
+      "id": "005",
+      "prompt": "An astronaut feeding ducks on a sunny afternoon, reflection from the water."
+    },
+    {
+      "id": "006",
+      "prompt": "Two pandas discussing an academic paper."
+    },
+    {
+      "id": "007",
+      "prompt": "Sunset time lapse at the beach with moving clouds and colors in the sky."
+    },
+    {
+      "id": "008",
+      "prompt": "A fat rabbit wearing a purple robe walking through a fantasy landscape."
+    },
+    {
+      "id": "009",
+      "prompt": "A koala bear playing piano in the forest."
+    },
+    {
+      "id": "010",
+      "prompt": "An astronaut flying in space."
+    },
+    {
+      "id": "011",
+      "prompt": "Fireworks."
+    },
+    {
+      "id": "012",
+      "prompt": "An animated painting of fluffy white clouds moving in sky."
+    },
+    {
+      "id": "013",
+      "prompt": "Flying through fantasy landscapes."
+    },
+    {
+      "id": "014",
+      "prompt": "A bigfoot walking in the snowstorm."
+    },
+    {
+      "id": "015",
+      "prompt": "A squirrel eating a burger."
+    },
+    {
+      "id": "016",
+      "prompt": "A cat wearing sunglasses and working as a lifeguard at a pool."
+    },
+    {
+      "id": "017",
+      "prompt": "Snow rocky mountains peaks canyon. snow blanketed rocky mountains surround and shadow deep canyons. the canyons twist and bend through the high elevated mountain peaks."
+    },
+    {
+      "id": "018",
+      "prompt": "Splash of turquoise water in extreme slow motion, alpha channel included."
+    },
+    {
+      "id": "019",
+      "prompt": "an ice cream is melting on the table."
+    },
+    {
+      "id": "020",
+      "prompt": "a drone flying over a snowy forest."
+    },
+    {
+      "id": "021",
+      "prompt": "a shark is swimming in the ocean."
+    },
+    {
+      "id": "022",
+      "prompt": "Aerial panoramic video from a drone of a fantasy land."
+    },
+    {
+      "id": "023",
+      "prompt": "a teddy bear is swimming in the ocean."
+    },
+    {
+      "id": "024",
+      "prompt": "time lapse of sunrise on mars."
+    },
+    {
+      "id": "025",
+      "prompt": "golden fish swimming in the ocean."
+    },
+    {
+      "id": "026",
+      "prompt": "An artist brush painting on a canvas close up."
+    },
+    {
+      "id": "027",
+      "prompt": "A drone view of celebration with Christmas tree and fireworks, starry sky - background."
+    },
+    {
+      "id": "028",
+      "prompt": "happy dog wearing a yellow turtleneck, studio, portrait, facing camera, dark background"
+    },
+    {
+      "id": "029",
+      "prompt": "Origami dancers in white paper, 3D render, on white background, studio shot, dancing modern dance."
+    },
+    {
+      "id": "030",
+      "prompt": "Campfire at night in a snowy forest with starry sky in the background."
+    },
+    {
+      "id": "031",
+      "prompt": "a fantasy landscape"
+    },
+    {
+      "id": "032",
+      "prompt": "A 3D model of a 1800s victorian house."
+    },
+    {
+      "id": "033",
+      "prompt": "this is how I do makeup in the morning."
+    },
+    {
+      "id": "034",
+      "prompt": "A raccoon that looks like a turtle, digital art."
+    },
+    {
+      "id": "035",
+      "prompt": "Robot dancing in Times Square."
+    },
+    {
+      "id": "036",
+      "prompt": "Busy freeway at night."
+    },
+    {
+      "id": "037",
+      "prompt": "Balloon full of water exploding in extreme slow motion."
+    },
+    {
+      "id": "038",
+      "prompt": "An astronaut is riding a horse in the space in a photorealistic style."
+    },
+    {
+      "id": "039",
+      "prompt": "Macro slo-mo. Slow motion cropped closeup of roasted coffee beans falling into an empty bowl."
+    },
+    {
+      "id": "040",
+      "prompt": "Sewing machine, old sewing machine working."
+    },
+    {
+      "id": "041",
+      "prompt": "Motion colour drop in water, ink swirling in water, colourful ink in water, abstraction fancy dream cloud of ink."
+    },
+    {
+      "id": "042",
+      "prompt": "Few big purple plums rotating on the turntable. water drops appear on the skin during rotation. isolated on the white background. close-up. macro."
+    },
+    {
+      "id": "043",
+      "prompt": "Vampire makeup face of beautiful girl, red contact lenses."
+    },
+    {
+      "id": "044",
+      "prompt": "Ashtray full of butts on table, smoke flowing on black background, close-up"
+    },
+    {
+      "id": "045",
+      "prompt": "Pacific coast, carmel by the sea ocean and waves."
+    },
+    {
+      "id": "046",
+      "prompt": "A teddy bear is playing drum kit in NYC Times Square."
+    },
+    {
+      "id": "047",
+      "prompt": "A corgi is playing drum kit."
+    },
+    {
+      "id": "048",
+      "prompt": "An Iron man is playing the electronic guitar, high electronic guitar."
+    },
+    {
+      "id": "049",
+      "prompt": "A raccoon is playing the electronic guitar."
+    },
+    {
+      "id": "050",
+      "prompt": "A boat sailing leisurely along the Seine River with the Eiffel Tower in background by Vincent van Gogh"
+    },
+    {
+      "id": "051",
+      "prompt": "A corgi's head depicted as an explosion of a nebula"
+    },
+    {
+      "id": "052",
+      "prompt": "A fantasy landscape"
+    },
+    {
+      "id": "053",
+      "prompt": "A future where humans have achieved teleportation technology"
+    },
+    {
+      "id": "054",
+      "prompt": "A jellyfish floating through the ocean, with bioluminescent tentacles"
+    },
+    {
+      "id": "055",
+      "prompt": "A Mars rover moving on Mars"
+    },
+    {
+      "id": "056",
+      "prompt": "A panda drinking coffee in a cafe in Paris"
+    },
+    {
+      "id": "057",
+      "prompt": "A space shuttle launching into orbit, with flames and smoke billowing out from the engines"
+    },
+    {
+      "id": "058",
+      "prompt": "A steam train moving on a mountainside"
+    },
+    {
+      "id": "059",
+      "prompt": "A super cool giant robot in Cyberpunk Beijing"
+    },
+    {
+      "id": "060",
+      "prompt": "A tropical beach at sunrise, with palm trees and crystal-clear water in the foreground"
+    },
+    {
+      "id": "061",
+      "prompt": "Cinematic shot of Van Gogh's selfie, Van Gogh style"
+    },
+    {
+      "id": "062",
+      "prompt": "Gwen Stacy reading a book"
+    },
+    {
+      "id": "063",
+      "prompt": "Iron Man flying in the sky"
+    },
+    {
+      "id": "064",
+      "prompt": "The bund Shanghai, oil painting"
+    },
+    {
+      "id": "065",
+      "prompt": "Yoda playing guitar on the stage"
+    },
+    {
+      "id": "066",
+      "prompt": "A beautiful coastal beach in spring, waves lapping on sand by Hokusai, in the style of Ukiyo"
+    },
+    {
+      "id": "067",
+      "prompt": "A beautiful coastal beach in spring, waves lapping on sand by Vincent van Gogh"
+    },
+    {
+      "id": "068",
+      "prompt": "A boat sailing leisurely along the Seine River with the Eiffel Tower in background"
+    },
+    {
+      "id": "069",
+      "prompt": "A car moving slowly on an empty street, rainy evening"
+    },
+    {
+      "id": "070",
+      "prompt": "A cat eating food out of a bowl"
+    },
+    {
+      "id": "071",
+      "prompt": "A cat wearing sunglasses at a pool"
+    },
+    {
+      "id": "072",
+      "prompt": "A confused panda in calculus class"
+    },
+    {
+      "id": "073",
+      "prompt": "A cute fluffy panda eating Chinese food in a restaurant"
+    },
+    {
+      "id": "074",
+      "prompt": "A cute happy Corgi playing in park, sunset"
+    },
+    {
+      "id": "075",
+      "prompt": "A cute raccoon playing guitar in a boat on the ocean"
+    },
+    {
+      "id": "076",
+      "prompt": "A happy fuzzy panda playing guitar nearby a campfire, snow mountain in the background"
+    },
+    {
+      "id": "077",
+      "prompt": "A lightning striking atop of eiffel tower, dark clouds in the sky"
+    },
+    {
+      "id": "078",
+      "prompt": "A modern art museum, with colorful paintings"
+    },
+    {
+      "id": "079",
+      "prompt": "A panda cooking in the kitchen"
+    },
+    {
+      "id": "080",
+      "prompt": "A panda playing on a swing set"
+    },
+    {
+      "id": "081",
+      "prompt": "A polar bear is playing guitar"
+    },
+    {
+      "id": "082",
+      "prompt": "A raccoon dressed in suit playing the trumpet, stage background"
+    },
+    {
+      "id": "083",
+      "prompt": "A robot DJ is playing the turntable, in heavy raining futuristic tokyo rooftop cyberpunk night, sci-fi, fantasy"
+    },
+    {
+      "id": "084",
+      "prompt": "A shark swimming in clear Caribbean ocean"
+    },
+    {
+      "id": "085",
+      "prompt": "A super robot protecting city"
+    },
+    {
+      "id": "086",
+      "prompt": "A teddy bear washing the dishes"
+    },
+    {
+      "id": "087",
+      "prompt": "An epic tornado attacking above a glowing city at night, the tornado is made of smoke"
+    },
+    {
+      "id": "088",
+      "prompt": "An oil painting of a couple in formal evening wear going home get caught in a heavy downpour with umbrellas"
+    },
+    {
+      "id": "089",
+      "prompt": "Clown fish swimming through the coral reef"
+    },
+    {
+      "id": "090",
+      "prompt": "Hyper-realistic spaceship landing on Mars"
+    },
+    {
+      "id": "091",
+      "prompt": "The bund Shanghai, vibrant color"
+    },
+    {
+      "id": "092",
+      "prompt": "Vincent van Gogh is painting in the room"
+    },
+    {
+      "id": "093",
+      "prompt": "Yellow flowers swing in the wind"
+    }
+  ]
+}
