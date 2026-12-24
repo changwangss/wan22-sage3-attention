@@ -90,6 +90,19 @@ def generation_protocol(case, model, negative):
     )
     if linear_backend := os.environ.get("DENSE93_LINEAR_BACKEND"):
         protocol["linear_backend"] = linear_backend
+    if expected_mode := os.environ.get("SAV3_EXPECT_MMA_ACCUMULATOR"):
+        import fp4attn_cuda
+
+        actual = fp4attn_cuda.mma_accumulator
+        if expected_mode not in {"fp32", "bf16-emulated-k64"} or actual != expected_mode:
+            raise RuntimeError(f"Expected MMA accumulator {expected_mode!r}, got {actual!r}")
+        binary = Path(fp4attn_cuda.__file__).resolve()
+        if Path(os.environ["SAGE3_QUALITY_RUNTIME"]).resolve() not in binary.parents:
+            raise RuntimeError(f"Unexpected attention binary: {binary}")
+        protocol["mma_accumulator"] = {"qk": actual, "pv": actual, "pv_cross_tile": "fp32"}
+        protocol["native_attention_binary_sha256"] = sha256(binary)
+        protocol["sageattention_commit"] = subprocess.check_output(
+            ["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     return protocol
 
 
@@ -176,7 +189,8 @@ def evaluate(args, rows):
     from vbench import VBench
 
     aggregate = {}
-    suffix = "-selected10" if args.subset else "-smoke" if args.limit == 1 else ""
+    suffix = "-selected10" if args.subset else "-smoke" if args.limit == 1 else (
+        f"-first{args.limit}" if args.limit not in (None, 93) else "")
     for case in CASES:
         root = args.output / case
         folder = root / "videos"
@@ -253,8 +267,8 @@ def main():
             parser.error("--case is required for generate")
         generate(args, rows[:args.limit])
     else:
-        if args.case is not None or args.limit not in (None, 1):
-            parser.error("Evaluation requires a complete set or --limit 1 for a smoke check")
+        if args.case is not None:
+            parser.error("Evaluation uses the original Native Sage3 backend")
         evaluate(args, rows[:args.limit])
 
 
