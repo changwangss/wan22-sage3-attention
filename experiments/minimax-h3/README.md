@@ -2,6 +2,32 @@
 
 在 RTX PRO 5000 72GB Blackwell 上，用 6 种 Attention 跑完 54 条有声视频。另用 033 的 10 秒和 15 秒视频各做两次去掉 QK Hadamard 的对照。新增 033 的 10 秒 P Group 512 Dynamic Max 复现，共 59 条，逐条记录见 [runs.csv](runs.csv)。
 
+[实验版本记录](VERSIONS.md) 按 A–F 列出实际运行代码、归档文件摘要、复现提交和验证范围。
+
+## F · V-only / Disable Q Smooth
+
+`v-only-no-q` 使用 NVFP4 E5M3、BF16 Exp、BF16 Row Sum、BF16 K64 模拟累加和全局 +V。关闭 +P、Q Smooth 和 QK HMT。Q、K、V、P 均保持每 16 个值一个动态 scale。关闭 +P 只改变归一化分母，PV 仍使用量化再反量化的 P。
+
+记 P 为未量化的 BF16 指数值，P̂ 为反量化后的权重，μ 为 V 每个 head 每个通道沿有效 token 的均值。F 的计算为
+
+```text
+D = RowSum(P)
+W = RowSum(P̂)
+O = (P̂ @ QDQ(V − μ)) / D + (W / D) × μ
+```
+
+两路行和遵循相同的 online softmax 重缩放和 BF16 分组求和顺序。直接加回 μ 会漏掉 W/D 对均值项的影响。
+
+完成下方环境配置后，可查看计划、测试以及执行单条或全部九条。F 与已归档的 59 条分开管理，`bash launch.sh all` 仍复现历史清单。
+
+```bash
+python run.py --backend v-only-no-q
+PYTHONPATH="$H3_NATIVE" python check_v_only.py
+bash launch.sh v-only-no-q 033 243
+bash launch.sh v-only-no-q
+python verify.py "$H3_OUTPUT" --backend v-only-no-q > f-runs.csv
+```
+
 ## 设计与结果
 
 固定 seed 1101、TP=2、50 步、1248×768、24 FPS。031 是电车进站，033 是红色公交车转弯，050 是舞者横移。每条使用对应原始提示词，音频为 32 kHz AAC 双声道。5、10、15 秒是名义长度，实际分别为 124、243、362 帧。不同 TP 下固定 seed 也可能产生不同画面，本表只比较 TP=2。
