@@ -7,7 +7,7 @@ import sys
 import time
 
 from provenance import snapshot
-from presets import MAIN, EXTRA, P512, V_ONLY, build, matrix, v_only_plan
+from presets import P512_OFF, p512_off_plan, MAIN, EXTRA, P512, V_ONLY, build, matrix, v_only_plan
 
 
 def config(base, frames, cache):
@@ -32,6 +32,7 @@ def generate(args, prompt, cfg, out):
         raise RuntimeError("This experiment targets SM120")
     os.environ.update(PLATFORM="cuda", DTYPE="BF16", SENSITIVE_LAYER_DTYPE="BF16")
     kernel, settings = build(args.backend, args.sage_repo, args.runtime)
+    print("Loaded recipe", rank, settings, flush=True)
     import lightx2v.infer as cli
     import importlib
     attention = importlib.import_module("lightx2v.common.ops.attn.sage_attn")
@@ -45,7 +46,7 @@ def generate(args, prompt, cfg, out):
         calls += 1
         # Bound int32 offsets into the Q-mean correction buffer on long clips.
         # Match the seven-head batches used for the P512 replay.
-        if args.backend == P512 and q.shape[2] > 1000:
+        if args.backend in (P512, P512_OFF) and q.shape[2] > 1000:
             heads = 7
         elif args.backend != "bf16" and ((q.shape[2]+127)//128)**2 * 128 * 28 >= 2**31:
             heads = 14
@@ -109,7 +110,7 @@ def generate(args, prompt, cfg, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--backend", choices=MAIN + EXTRA + (V_ONLY,))
+    p.add_argument("--backend", choices=MAIN + EXTRA + (V_ONLY, P512_OFF,))
     p.add_argument("--case", type=int)
     p.add_argument("--frames", type=int)
     p.add_argument("--out", type=Path, default=Path("outputs"))
@@ -121,7 +122,7 @@ def main():
     p.add_argument("--runtime", type=Path)
     p.add_argument("--run", action="store_true")
     args = p.parse_args()
-    plan = v_only_plan if args.backend == V_ONLY else matrix
+    plan = {V_ONLY: v_only_plan, P512_OFF: p512_off_plan}.get(args.backend, matrix)
     if not args.run and args.case is None and args.frames is None:
         for name, case, frames in plan():
             if args.backend and args.backend != name:

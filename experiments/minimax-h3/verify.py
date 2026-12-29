@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from provenance import verified_source
-from presets import E5M3, P512, V_ONLY, matrix, options, v_only_plan
+from presets import P512_OFF, p512_off_plan, E5M3, P512, V_ONLY, matrix, options, v_only_plan
 
 
 def verify(path, backend, case, frames, recorded_name=None):
@@ -23,7 +23,7 @@ def verify(path, backend, case, frames, recorded_name=None):
         cfg = json.loads((path / f"config-{rank}.json").read_text())
         if cfg["parallel"]["tensor_p_size"] != 2 or cfg["infer_steps"] != 50:
             raise ValueError(f"Configuration mismatch: {path}")
-        if backend in E5M3 or backend in (P512, V_ONLY):
+        if backend in E5M3 or backend in (P512, P512_OFF, V_ONLY):
             recipe = json.loads((path / f"recipe-{rank}.json").read_text())
             if any(recipe[k] != v for k, v in options(backend).items()):
                 raise ValueError(f"Recipe mismatch: {path}")
@@ -62,6 +62,6 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--backend", choices=[V_ONLY])
+    parser.add_argument("--backend", choices=[V_ONLY, P512_OFF])
     args = parser.parse_args()
-    collect(args.root, v_only_plan if args.backend == V_ONLY else matrix)
+    collect(args.root, {V_ONLY: v_only_plan, P512_OFF: p512_off_plan}.get(args.backend, matrix))

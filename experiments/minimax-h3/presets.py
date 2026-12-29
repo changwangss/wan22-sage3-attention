@@ -15,6 +15,7 @@ E5M3 = {
 MAIN = ("bf16", "native", "native-bf16", "e5m3", "hmt-pv", "hmt-pv-no-q")
 V_ONLY = "v-only-no-q"
 P512 = "pv-p512"
+P512_OFF = "pv-p512-no-q"
 EXTRA = ("pv", "pv-no-q", P512)
 
 
@@ -22,6 +23,11 @@ def v_only_plan():
     for case in (31, 33, 50):
         for frames in (124, 243, 362):
             yield V_ONLY, case, frames
+
+
+def p512_off_plan():
+    for _, case, frames in v_only_plan():
+        yield P512_OFF, case, frames
 
 
 def matrix():
@@ -37,6 +43,8 @@ def matrix():
 
 
 def options(name):
+    if name == P512_OFF:
+        return dict(options(P512), q_smooth=False)
     if name == V_ONLY:
         return dict(options("pv-no-q"), p_normalization=False, pg=16)
     if name == P512:
@@ -75,8 +83,9 @@ def build(name, sage_repo=None, runtime=None):
         return sageattn3_blackwell, {"native_defaults": True}
 
     from e5m3 import sageattn3_e5m3
-    settings = options("pv" if name == P512 else name)
-    if name == P512:
+    base = {P512: "pv", P512_OFF: "pv-no-q"}.get(name, name)
+    settings = options(base)
+    if name in (P512, P512_OFF):
         settings["pg"] = 512
     hmt = settings.pop("qk_hadamard")
     fn = partial(sageattn3_e5m3, **settings)
