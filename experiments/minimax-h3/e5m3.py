@@ -177,7 +177,11 @@ def _attention(
     maximum = tl.full((M,), -float("inf"), tl.float32)
     total = tl.full((M, 4), 0., tl.float32)
     group = tl.full((M, 4), 0., tl.float32)
-    tl.static_assert(N == 128 and P_NORMALIZATION == VALUE_GLOBAL_MEAN and VALUE_SMOOTH == VALUE_GLOBAL_MEAN)
+    tl.static_assert(N == 128 and VALUE_SMOOTH == VALUE_GLOBAL_MEAN)
+    if VALUE_GLOBAL_MEAN and not P_NORMALIZATION:
+        # V-only needs the mass of the reconstructed weights to undo centering.
+        quant_total = tl.full((M, 4), 0., tl.float32)
+        quant_group = tl.full((M, 4), 0., tl.float32)
     output = tl.full((M, D), 0, tl.float32)
 
     # Traverse the same direction as Sage3's online softmax.
@@ -206,6 +210,12 @@ def _attention(
             mass = _tile_mass(p_bf16, M)
         else:
             mass = _tile_mass(probabilities, M)
+            if VALUE_GLOBAL_MEAN:
+                quant_total = _rn(quant_total * previous[:, None])
+                quant_group = _rn(_rn(quant_group * previous[:, None]) + _tile_mass(p_bf16, M))
+                if (tl.cdiv(K_LEN, N) - tile) % 16 == 0:
+                    quant_total = _rn(quant_total + quant_group)
+                    quant_group = tl.full((M, 4), 0., tl.float32)
         total = _rn(total * previous[:, None])
         group = _rn(_rn(group * previous[:, None]) + mass)
         if (tl.cdiv(K_LEN, N) - tile) % 16 == 0:
@@ -219,8 +229,12 @@ def _attention(
     denominator = _finish_mass(_rn(total + group), M)
     output = output / denominator[:, None]
     if VALUE_GLOBAL_MEAN:
-        # The numerator and denominator use the same quantized P mass.
-        output += tl.load(ValueMeans + head * D + dim)[None, :]
+        mu = tl.load(ValueMeans + head * D + dim)
+        if P_NORMALIZATION:
+            output += mu[None, :]
+        else:
+            quant_mass = _finish_mass(_rn(quant_total + quant_group), M)
+            output += (quant_mass / denominator)[:, None] * mu[None, :]
     tl.store(Out + out_offset, output, rows[:, None] < Q_LEN)
 
 
@@ -356,8 +370,8 @@ def sageattn3_e5m3(
     if (exp_mode, row_sum_dtype, row_sum_reduction, row_sum_group_tiles, mma_accumulator) != (
             "bf16", "bf16", "tile128", 16, "bf16-emulated-k64"):
         raise ValueError("This experimental kernel only supports BF16 exp, grouped BF16 sums and BF16 K64")
-    if not (p_normalization == value_smoothing == value_smoothing_global):
-        raise ValueError("Use either plain attention or +P with global +V")
+    if value_smoothing != value_smoothing_global or (p_normalization and not value_smoothing):
+        raise ValueError("Use plain attention, global +V, or +P with global +V")
     if group_size != 16:
         raise ValueError("Expected group_size 16")
     if pg not in (16, 512) or (pg == 512 and not p_normalization):

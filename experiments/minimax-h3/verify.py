@@ -6,12 +6,16 @@ from pathlib import Path
 import subprocess
 import sys
 
-from presets import E5M3, P512, matrix, options
+from provenance import verified_source
+from presets import E5M3, P512, V_ONLY, matrix, options, v_only_plan
 
 
 def verify(path, backend, case, frames, recorded_name=None):
+    source = verified_source(path, required=backend == V_ONLY)
     for rank in range(2):
         data = json.loads((path / f"rank{rank}.json").read_text())
+        if any(data.get(k) != source[k] for k in ("commit", "dirty")):
+            raise ValueError(f"Rank source mismatch: {path} rank {rank}")
         expected = dict(case=case, seed=1101, frames=frames, backend=recorded_name or backend,
                         rank=rank, tp=2, calls=2600)
         if any(data[k] != v for k, v in expected.items()):
@@ -19,7 +23,7 @@ def verify(path, backend, case, frames, recorded_name=None):
         cfg = json.loads((path / f"config-{rank}.json").read_text())
         if cfg["parallel"]["tensor_p_size"] != 2 or cfg["infer_steps"] != 50:
             raise ValueError(f"Configuration mismatch: {path}")
-        if backend in E5M3 or backend == P512:
+        if backend in E5M3 or backend in (P512, V_ONLY):
             recipe = json.loads((path / f"recipe-{rank}.json").read_text())
             if any(recipe[k] != v for k, v in options(backend).items()):
                 raise ValueError(f"Recipe mismatch: {path}")
@@ -44,13 +48,20 @@ def verify(path, backend, case, frames, recorded_name=None):
     return hashlib.sha256(clip.read_bytes()).hexdigest()
 
 
-def collect(root):
+def collect(root, plan=matrix):
     writer = csv.writer(sys.stdout, lineterminator="\n")
-    writer.writerow(["backend", "case", "frames", "sha256"])
-    for name, case, frames in matrix():
+    writer.writerow(["backend", "case", "frames", "sha256", "commit", "dirty"])
+    for name, case, frames in plan():
         path = root / "1101" / f"{case:03d}" / str(frames) / name
-        writer.writerow([name, f"{case:03d}", frames, verify(path, name, case, frames)])
+        sha = verify(path, name, case, frames)
+        source = verified_source(path)
+        writer.writerow([name, f"{case:03d}", frames, sha, source["commit"], source["dirty"]])
 
 
 if __name__ == "__main__":
-    collect(Path(sys.argv[1]))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--backend", choices=[V_ONLY])
+    args = parser.parse_args()
+    collect(args.root, v_only_plan if args.backend == V_ONLY else matrix)

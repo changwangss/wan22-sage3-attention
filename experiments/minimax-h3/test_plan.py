@@ -1,9 +1,12 @@
 """Offline checks for the benchmark manifest and preset boundaries."""
 import csv
+import json
+import tempfile
+from provenance import snapshot, verified_source
 from pathlib import Path
 import unittest
 
-from presets import E5M3, P512, matrix, options
+from presets import E5M3, P512, V_ONLY, matrix, options, v_only_plan
 
 
 class PlanTest(unittest.TestCase):
@@ -24,6 +27,29 @@ class PlanTest(unittest.TestCase):
         self.assertEqual([r for r in matrix() if r[0] == P512], [(P512, 33, 243)])
         self.assertEqual(options(P512), dict(options("pv"), pg=512, sync=True,
                                              fixed_max_p=None, fused=True, rowbf=True, num_stages=1))
+
+    def test_v_only(self):
+        plan = list(v_only_plan())
+        self.assertEqual(len(plan), 9)
+        self.assertTrue(set(plan).isdisjoint(matrix()))
+        self.assertEqual(set(plan), {(V_ONLY, i, n) for i in (31, 33, 50)
+                                     for n in (124, 243, 362)})
+        self.assertEqual(options(V_ONLY), dict(options("pv-no-q"), pg=16, p_normalization=False))
+
+    def test_rank_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(verified_source(root)["commit"])
+            source = snapshot()
+            self.assertIn("run.py", source["sha256"])
+            source["sha256"]["e5m3"] = "a" * 64
+            for i in [0, 1]:
+                (root / f"source-{i}.json").write_text(json.dumps(source))
+            self.assertEqual(verified_source(root, required=True), source)
+            other = dict(source, commit="1" * 40)
+            (root / "source-1.json").write_text(json.dumps(other))
+            with self.assertRaises(ValueError):
+                verified_source(root, required=True)
 
     def test_controls(self):
         for name in E5M3:

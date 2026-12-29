@@ -24,9 +24,11 @@ run_row(){
 }
 if [[ $# == 1 && $1 == all ]]; then
     while read -r name id n <&3; do run_row "$name" "$id" "$n"; done 3< <(python run.py)
+elif [[ $# == 1 && $1 == v-only-no-q ]]; then
+    while read -r name id n <&3; do run_row "$name" "$id" "$n"; done 3< <(python run.py --backend "$1")
 elif [[ $# == 3 && $2 =~ ^0(31|33|50)$ ]]; then
     run_row "$@"
 else
-    echo "Usage: bash launch.sh e5m3 033 243 | bash launch.sh all" >&2
+    echo "Usage: bash launch.sh e5m3 033 243 | bash launch.sh v-only-no-q | bash launch.sh all" >&2
     exit 2
 fi

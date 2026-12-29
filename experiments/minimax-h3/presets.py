@@ -13,11 +13,19 @@ E5M3 = {
     "pv-no-q": (False, True, False),
 }
 MAIN = ("bf16", "native", "native-bf16", "e5m3", "hmt-pv", "hmt-pv-no-q")
+V_ONLY = "v-only-no-q"
 P512 = "pv-p512"
 EXTRA = ("pv", "pv-no-q", P512)
 
 
+def v_only_plan():
+    for case in (31, 33, 50):
+        for frames in (124, 243, 362):
+            yield V_ONLY, case, frames
+
+
 def matrix():
+    """Published video inventory. Keep planned runs separate."""
     for backend in MAIN + EXTRA:
         if backend == P512:
             yield backend, 33, 243
@@ -29,6 +37,8 @@ def matrix():
 
 
 def options(name):
+    if name == V_ONLY:
+        return dict(options("pv-no-q"), p_normalization=False, pg=16)
     if name == P512:
         return dict(options("pv"), pg=512, sync=True, fixed_max_p=None,
                     fused=True, rowbf=True, num_stages=1)

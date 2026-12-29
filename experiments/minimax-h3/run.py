@@ -6,7 +6,8 @@ from pathlib import Path
 import sys
 import time
 
-from presets import MAIN, EXTRA, P512, build, matrix
+from provenance import snapshot
+from presets import MAIN, EXTRA, P512, V_ONLY, build, matrix, v_only_plan
 
 
 def config(base, frames, cache):
@@ -83,6 +84,9 @@ def generate(args, prompt, cfg, out):
     out.mkdir(parents=True, exist_ok=True)
     if video.exists() or (out / f"rank{rank}.json").exists():
         raise FileExistsError(f"Use a fresh output directory: {out}")
+    source = snapshot()
+    print("Source", rank, source, flush=True)
+    (out / f"source-{rank}.json").write_text(json.dumps(source, indent=2))
     path = out / f"config-{rank}.json"
     path.write_text(json.dumps(cfg, indent=2))
     (out / f"recipe-{rank}.json").write_text(json.dumps(settings, indent=2))
@@ -98,12 +102,14 @@ def generate(args, prompt, cfg, out):
                  peak_allocated_gib=torch.cuda.max_memory_allocated()/2**30)
     if calls != 2600 or (rank == 0 and not video.is_file()):
         raise RuntimeError(f"Check output and attention dispatch: {stats}")
+    stats["commit"] = source["commit"]
+    stats["dirty"] = source["dirty"]
     (out / f"rank{rank}.json").write_text(json.dumps(stats, indent=2))
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--backend", choices=MAIN + EXTRA)
+    p.add_argument("--backend", choices=MAIN + EXTRA + (V_ONLY,))
     p.add_argument("--case", type=int)
     p.add_argument("--frames", type=int)
     p.add_argument("--out", type=Path, default=Path("outputs"))
@@ -115,11 +121,14 @@ def main():
     p.add_argument("--runtime", type=Path)
     p.add_argument("--run", action="store_true")
     args = p.parse_args()
-    if not args.backend and not args.run:
-        for name, case, frames in matrix():
+    plan = v_only_plan if args.backend == V_ONLY else matrix
+    if not args.run and args.case is None and args.frames is None:
+        for name, case, frames in plan():
+            if args.backend and args.backend != name:
+                continue
             print(name, f"{case:03d}", frames)
         return
-    if (args.backend, args.case, args.frames) not in matrix():
+    if (args.backend, args.case, args.frames) not in plan():
         p.error("Select a row from the plan printed by run.py")
     if not all((args.base, args.prompts, args.cache)):
         p.error("Supply --base, --prompts and --cache")
