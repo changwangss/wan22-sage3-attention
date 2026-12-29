@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from presets import E5M3, matrix, options
+from presets import E5M3, P512, matrix, options
 
 
 def verify(path, backend, case, frames, recorded_name=None):
@@ -19,7 +19,7 @@ def verify(path, backend, case, frames, recorded_name=None):
         cfg = json.loads((path / f"config-{rank}.json").read_text())
         if cfg["parallel"]["tensor_p_size"] != 2 or cfg["infer_steps"] != 50:
             raise ValueError(f"Configuration mismatch: {path}")
-        if backend in E5M3:
+        if backend in E5M3 or backend == P512:
             recipe = json.loads((path / f"recipe-{rank}.json").read_text())
             if any(recipe[k] != v for k, v in options(backend).items()):
                 raise ValueError(f"Recipe mismatch: {path}")

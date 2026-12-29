@@ -1,7 +1,7 @@
 import torch
 import triton as tr
 import triton.language as tl
-from e5m3 import _dot_k64, _tile_mass, _finish_mass, _attention, _softmax_exp
+from e5m3 import _dot_k64, _tile_mass, _finish_mass, _attention, _softmax_exp, _attention_p512
 
 @tr.jit
 def probe(A,B,C,S,E):
@@ -60,3 +60,30 @@ for n in (79,2048,2049,4217):
     expected=rn(acc/finish(rn(total+group))[:,None])
     assert torch.equal(out.float(),expected),(n,(out.float()-expected).abs().max())
     print('PASS exact flat attention',n)
+
+# Window 0 has logits -5 then -10, window 1 has logits 0. With a 512-key
+# dynamic scale only the -5 tile survives in window 0. Fixed max 1 would
+# zero both channels, while a per-128 maximum would preserve the -10 tile.
+for length in (513, 1024):
+    pad = tr.cdiv(length, 128) * 128
+    query = torch.zeros((128, 128), dtype=torch.bfloat16)
+    key = torch.zeros((pad, 128), dtype=torch.bfloat16)
+    value = torch.zeros((128, pad), dtype=torch.bfloat16)
+    value[0, :128] = 1
+    value[1, 128:512] = 1
+    value[2, :length] = 1
+    value[:, length:] = 32
+    delta = torch.zeros(pad, dtype=torch.bfloat16)
+    delta[:128] = -5 * 128**0.5
+    delta[128:512] = -10 * 128**0.5
+    result = torch.empty_like(query)
+    _attention_p512[(4, 1)](
+        query, key, value, delta, result, torch.zeros(128),
+        128, length, 128, pad, 128, 32, 128, 16, True, True, True, "bf16", True,
+        num_warps=4, num_stages=1,
+    )
+    assert torch.isfinite(result).all()
+    assert (result[:, 0] > 0).all() and (result[:, 1] == 0).all()
+    assert (result[:, 2].float() - 1).abs().max() < 0.02
+    assert (result[:, 3:] == 0).all()
+    print("PASS dynamic P512 and tail mask", length)

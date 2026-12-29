@@ -1,4 +1,4 @@
-"""Plan the 58 clips or execute one with torchrun. Inputs stay on the host."""
+"""Plan the clips or execute one with torchrun. Inputs stay on the host."""
 import argparse
 import json
 import os
@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import time
 
-from presets import MAIN, EXTRA, build, matrix
+from presets import MAIN, EXTRA, P512, build, matrix
 
 
 def config(base, frames, cache):
@@ -43,10 +43,15 @@ def generate(args, prompt, cfg, out):
             raise RuntimeError(f"Unexpected TP layout: {q.shape}, {q.dtype}")
         calls += 1
         # Bound int32 offsets into the Q-mean correction buffer on long clips.
-        if args.backend != "bf16" and ((q.shape[2]+127)//128)**2 * 128 * 28 >= 2**31:
-            chunks = zip(*(x.split(14, dim=1) for x in (q, k, v)))
-            return torch.cat([kernel(*part, **kwargs) for part in chunks], dim=1)
-        return kernel(q, k, v, **kwargs)
+        # Match the seven-head batches used for the P512 replay.
+        if args.backend == P512 and q.shape[2] > 1000:
+            heads = 7
+        elif args.backend != "bf16" and ((q.shape[2]+127)//128)**2 * 128 * 28 >= 2**31:
+            heads = 14
+        else:
+            return kernel(q, k, v, **kwargs)
+        chunks = zip(*(x.split(heads, dim=1) for x in (q, k, v)))
+        return torch.cat([kernel(*part, **kwargs) for part in chunks], dim=1)
 
     original = cli.build_runner
 

@@ -224,6 +224,119 @@ def _attention(
     tl.store(Out + out_offset, output, rows[:, None] < Q_LEN)
 
 
+@tr.jit
+def _serial_sum_bf16(x, acc, M: tl.constexpr, L: tl.constexpr):
+    # Statically split the 32 columns of each logical lane in order.
+    if L == 1:
+        result = tl.inline_asm_elementwise(
+            "add.rn.bf16 $0, $1, $2;", "=h,h,h",
+            [acc, x.reshape(M, 4)], dtype=tl.bfloat16, is_pure=True, pack=1)
+    else:
+        lo, hi = tl.split(x.reshape(M, 4, 2, L // 2).permute(0, 1, 3, 2))
+        part = _serial_sum_bf16(lo, acc, M, L // 2)
+        result = _serial_sum_bf16(hi, part, M, L // 2)
+    return result
+
+
+@tr.jit
+def _tile_mass_bf16(p, M: tl.constexpr):
+    # Four logical lanes, each taking eight values per 32-column strip.
+    lanes = p.to(tl.bfloat16).reshape(M, 4, 4, 8).permute(0, 2, 1, 3).reshape(M, 4, 32)
+    return _serial_sum_bf16(lanes, tl.full((M, 4), 0., tl.bfloat16), M, 32).to(tl.float32)
+
+
+@tr.jit
+def _attention_p512(
+    Q, K, V, Delta, Out, ValueMeans,
+    Q_LEN: tl.constexpr, K_LEN: tl.constexpr, Q_PAD: tl.constexpr, K_PAD: tl.constexpr,
+    D: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
+    GROUP: tl.constexpr, P_NORMALIZATION: tl.constexpr, VALUE_SMOOTH: tl.constexpr,
+    VALUE_GLOBAL_MEAN: tl.constexpr,
+    EXP_MODE: tl.constexpr, Q_SMOOTH: tl.constexpr,
+):
+    block = tl.program_id(0)
+    head = tl.program_id(1)
+    rows = block * M + tl.arange(0, M)
+    cols = tl.arange(0, N)
+    dim = tl.arange(0, D)
+    q_offset = head * Q_PAD * D + rows[:, None] * D + dim[None, :]
+    q = tl.load(Q + q_offset)
+    k_ptr = K + head * K_PAD * D + cols[None, :] * D + dim[:, None]
+    v_ptr = V + head * K_PAD * D + cols[:, None] + dim[None, :] * K_PAD
+    if Q_SMOOTH:
+        delta_ptr = Delta + (head * (Q_PAD // 128) + block * M // 128) * K_PAD + cols
+    maximum = tl.full((M,), -float("inf"), tl.float32)
+    total = tl.full((M, 4), 0., tl.float32)
+    group = tl.full((M, 4), 0., tl.float32)
+    tl.static_assert(M == 32 and N == 128 and GROUP == 16)
+    tl.static_assert(P_NORMALIZATION and VALUE_SMOOTH and VALUE_GLOBAL_MEAN)
+    output = tl.full((M, D), 0, tl.float32)
+
+    # Retain four score tiles and consume in original reverse order.
+    nt = tl.cdiv(K_LEN, N)
+    for window in range(tl.cdiv(K_LEN, 512) - 1, -1, -1):
+        scores = ()
+        gmax = tl.full((M,), -float("inf"), tl.float32)
+        for i in tl.static_range(4):
+            tile = 4 * window + (3 - i)
+            # A padded tile loads only in-bounds data and has zero probability.
+            offset = tl.minimum(tile, nt - 1) * N
+            k = tl.load(k_ptr + offset * D)
+            logits = _dot_k64(q, k, M, D, N)
+            if Q_SMOOTH:
+                correction = tl.load(delta_ptr + offset).to(tl.float32)
+                logits += correction[None, :]
+            scores += (logits,)
+            logits *= D ** -0.5
+            logits = tl.where(cols[None, :] + tile * N < K_LEN, logits, -float("inf"))
+            gmax = tl.maximum(gmax, tl.max(logits, 1))
+        new_max = tl.maximum(maximum, gmax)
+        previous = _softmax_exp(maximum - new_max, EXP_MODE)
+        p_scale = _softmax_exp(gmax - new_max, EXP_MODE)[:, None]
+        p_multiplier = tl.where(p_scale > 0, 6.0 / p_scale, 0.0)
+        rounded_scale = ue5m3_round(p_scale * 114688.0)
+        for i in tl.static_range(4):
+            tile = 4 * window + (3 - i)
+            offset = tl.minimum(tile, nt - 1) * N
+            v = tl.load(v_ptr + offset)
+            # Mirror the SM120 reference PTX. Lanes covering complete
+            # 8-column MMA fragments in the shortest tile use FMA.
+            raw = scores[i]
+            factor = tl.full((M, N), D ** -0.5, tl.float32)
+            bias = tl.broadcast_to(-new_max[:, None], (M, N))
+            mul = tl.inline_asm_elementwise(
+                "mul.rn.f32 $0, $1, $2;", "=f,f,f", [raw, factor],
+                dtype=tl.float32, is_pure=True, pack=1,
+            )
+            fused = tl.fma(raw, factor, bias)
+            full_cols = ((K_LEN - 1) % N + 1) // 8 * 8
+            logits = tl.where(cols[None, :] < full_cols, fused, mul + bias)
+            logits = tl.where(cols[None, :] + tile * N < K_LEN, logits, -float("inf"))
+            p = _softmax_exp(logits, EXP_MODE).reshape(M, 1, N)
+            p = e2m1_round(p * p_multiplier[:, :, None]) * (rounded_scale[:, :, None] * (1.0 / (114688.0 * 6.0)))
+            p_bf16 = p.reshape(M, N).to(tl.bfloat16)
+            mass = _tile_mass_bf16(p_bf16, M)
+            if i == 0:
+                total = _rn(total * previous[:, None])
+                group = _rn(_rn(group * previous[:, None]) + mass)
+                output = output * previous[:, None] + _dot_k64(p_bf16, v, M, N, D)
+            else:
+                group = _rn(group + mass)
+                output = output + _dot_k64(p_bf16, v, M, N, D)
+            if (nt - tile) % 16 == 0:
+                total = _rn(total + group)
+                group = tl.full((M, 4), 0., tl.float32)
+        maximum = new_max
+
+    out_offset = head * Q_LEN * D + rows[:, None] * D + dim[None, :]
+    denominator = _finish_mass(_rn(total + group), M)
+    output = output / denominator[:, None]
+    if VALUE_GLOBAL_MEAN:
+        # The numerator and denominator use the same quantized P mass.
+        output += tl.load(ValueMeans + head * D + dim)[None, :]
+    tl.store(Out + out_offset, output, rows[:, None] < Q_LEN)
+
+
 def quantize_rows(tensor, group_size):
     if not tensor.is_contiguous() or tensor.shape[-1] % group_size:
         raise ValueError(f"Expected contiguous tensor with a multiple of {group_size} features")
@@ -237,7 +350,7 @@ def sageattn3_e5m3(
     q, k, v, *, group_size, p_normalization=False, value_smoothing=False,
     value_smoothing_global=False, is_causal=False, exp_mode="bf16", q_smooth=True,
     row_sum_dtype="bf16", row_sum_reduction="tile128", row_sum_group_tiles=16,
-    mma_accumulator="bf16-emulated-k64",
+    mma_accumulator="bf16-emulated-k64", pg=16,
 ):
     """Dense BF16 B,H,S,D input, using E2M1/UE5M3 rounding for Q/K/P/V."""
     if (exp_mode, row_sum_dtype, row_sum_reduction, row_sum_group_tiles, mma_accumulator) != (
@@ -247,6 +360,8 @@ def sageattn3_e5m3(
         raise ValueError("Use either plain attention or +P with global +V")
     if group_size != 16:
         raise ValueError("Expected group_size 16")
+    if pg not in (16, 512) or (pg == 512 and not p_normalization):
+        raise ValueError("P groups must be 16 or 512. P512 requires +P and global +V")
     if exp_mode not in SOFTMAX_EXP_MODES:
         raise ValueError(f"Unknown softmax exp mode {exp_mode!r}. Expected one of {SOFTMAX_EXP_MODES}.")
     if is_causal or q.ndim != 4 or q.shape[-1] not in (64, 128):
@@ -276,12 +391,15 @@ def sageattn3_e5m3(
     # Keep the query tile within a single Sage3 mean group.
     m, warps = (128, 8) if dim == 128 else (64, 4)
     n = 128
-    _attention[(tr.cdiv(q_len, m), q.shape[0] * q.shape[1])](
+    kernel, stages = _attention, 2
+    if pg == 512:
+        kernel, m, warps, stages = _attention_p512, 32, 4, 1
+    kernel[(tr.cdiv(q_len, m), q.shape[0] * q.shape[1])](
         quantize_rows(q_input, group_size), quantize_rows(centered_k, group_size),
         quantize_rows(value, group_size), delta, result,
         value_means if value_smoothing else result,
         q_len, k_len, q_pad, k_pad, dim, m, n, group_size, p_normalization, value_smoothing,
         value_smoothing_global, exp_mode, q_smooth,
-        num_warps=warps, num_stages=2,
+        num_warps=warps, num_stages=stages,
     )
     return result
