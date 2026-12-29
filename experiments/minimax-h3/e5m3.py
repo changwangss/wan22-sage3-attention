@@ -168,10 +168,20 @@ def _attention(
     rows = block * M + tl.arange(0, M)
     cols = tl.arange(0, N)
     dim = tl.arange(0, D)
-    q_offset = head * Q_PAD * D + rows[:, None] * D + dim[None, :]
-    q = tl.load(Q + q_offset)
-    k_ptr = K + head * K_PAD * D + cols[None, :] * D + dim[:, None]
-    v_ptr = V + head * K_PAD * D + cols[:, None] + dim[None, :] * K_PAD
+    # F only. Load the two contiguous K64 operands directly for QK and PV.
+    fast_v: tl.constexpr = D == 128 and VALUE_GLOBAL_MEAN and not P_NORMALIZATION and not Q_SMOOTH
+    if fast_v:
+        half = tl.arange(0, 64)
+        qp = Q + head * Q_PAD * D + rows[:, None] * D + half[None, :]
+        q0 = tl.load(qp)
+        q1 = tl.load(qp + 64)
+        kp = K + head * K_PAD * D + cols[None, :] * D + half[:, None]
+        vp = V + head * K_PAD * D + half[:, None] + dim[None, :] * K_PAD
+    else:
+        q_offset = head * Q_PAD * D + rows[:, None] * D + dim[None, :]
+        q = tl.load(Q + q_offset)
+        k_ptr = K + head * K_PAD * D + cols[None, :] * D + dim[:, None]
+        v_ptr = V + head * K_PAD * D + cols[:, None] + dim[None, :] * K_PAD
     if Q_SMOOTH:
         delta_ptr = Delta + (head * (Q_PAD // 128) + block * M // 128) * K_PAD + cols
     maximum = tl.full((M,), -float("inf"), tl.float32)
@@ -187,9 +197,16 @@ def _attention(
     # Traverse the same direction as Sage3's online softmax.
     for tile in range(tl.cdiv(K_LEN, N) - 1, -1, -1):
         offset = tile * N
-        k = tl.load(k_ptr + offset * D)
-        v = tl.load(v_ptr + offset)
-        logits = _dot_k64(q, k, M, D, N)
+        if fast_v:
+            k0 = tl.load(kp + offset * D)
+            k1 = tl.load(kp + offset * D + 64)
+            v0 = tl.load(vp + offset)
+            v1 = tl.load(vp + offset + 64)
+            logits = _rn(tl.dot(q1, k1, _rn(tl.dot(q0, k0))))
+        else:
+            k = tl.load(k_ptr + offset * D)
+            v = tl.load(v_ptr + offset)
+            logits = _dot_k64(q, k, M, D, N)
         if Q_SMOOTH:
             correction = tl.load(delta_ptr + offset).to(tl.float32)
             logits += correction[None, :]
@@ -209,10 +226,17 @@ def _attention(
         if P_NORMALIZATION:
             mass = _tile_mass(p_bf16, M)
         else:
-            mass = _tile_mass(probabilities, M)
+            if fast_v:
+                mass = _tile_mass_bf16(probabilities, M)
+            else:
+                mass = _tile_mass(probabilities, M)
             if VALUE_GLOBAL_MEAN:
+                if fast_v:
+                    reconstructed = _tile_mass_bf16(p_bf16, M)
+                else:
+                    reconstructed = _tile_mass(p_bf16, M)
                 quant_total = _rn(quant_total * previous[:, None])
-                quant_group = _rn(_rn(quant_group * previous[:, None]) + _tile_mass(p_bf16, M))
+                quant_group = _rn(_rn(quant_group * previous[:, None]) + reconstructed)
                 if (tl.cdiv(K_LEN, N) - tile) % 16 == 0:
                     quant_total = _rn(quant_total + quant_group)
                     quant_group = tl.full((M, 4), 0., tl.float32)
@@ -222,7 +246,12 @@ def _attention(
             total = _rn(total + group)
             group = tl.full((M, 4), 0., tl.float32)
         # Only the inner PV dot is K64 rounded. Online tile merge stays FP32.
-        output = output * previous[:, None] + _dot_k64(p_bf16, v, M, N, D)
+        if fast_v:
+            p0, p1 = tl.split(p_bf16.reshape(M, 2, 64).permute(0, 2, 1))
+            update = _rn(tl.dot(p1, v1, _rn(tl.dot(p0, v0))))
+        else:
+            update = _dot_k64(p_bf16, v, M, N, D)
+        output = output * previous[:, None] + update
         maximum = new_max
 
     out_offset = head * Q_LEN * D + rows[:, None] * D + dim[None, :]
@@ -408,6 +437,8 @@ def sageattn3_e5m3(
     kernel, stages = _attention, 2
     if pg == 512:
         kernel, m, warps, stages = _attention_p512, 32, 4, 1
+    elif dim == 128 and value_smoothing_global and not p_normalization and not q_smooth:
+        stages = 1
     kernel[(tr.cdiv(q_len, m), q.shape[0] * q.shape[1])](
         quantize_rows(q_input, group_size), quantize_rows(centered_k, group_size),
         quantize_rows(value, group_size), delta, result,
