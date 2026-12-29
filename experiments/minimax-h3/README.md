@@ -4,7 +4,7 @@
 
 [实验版本记录](VERSIONS.md) 按 A–F 列出实际运行代码、归档文件摘要、复现提交和验证范围。
 
-## F · V-only / Disable Q Smooth
+## F · NVFP4 E5M3 + BF16 三项 + V + Disable Q Smooth
 
 `v-only-no-q` 使用 NVFP4 E5M3、BF16 Exp、BF16 Row Sum、BF16 K64 模拟累加和全局 +V。关闭 +P、Q Smooth 和 QK HMT。Q、K、V、P 均保持每 16 个值一个动态 scale。关闭 +P 只改变归一化分母，PV 仍使用量化再反量化的 P。
 

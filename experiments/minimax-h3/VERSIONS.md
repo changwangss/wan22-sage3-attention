@@ -2,17 +2,19 @@
 
 按 [runs.csv](runs.csv) 的 backend 查找版本。同一个 backend 在该表的所有行共用下面的记录。视频由 backend、case、seed、frames 和 MP4 SHA-256 标识。A 至 F 对应 seed 1101、TP=2 的六组计划。表内数量仅统计已发布的 59 条视频。
 
-|组别|backend|已归档|能核实的运行代码|首次公开的复现代码|
-|---|---|---:|---|---|
-|A|native|9|SageAttention 源码基线 [d1a57a5](https://github.com/thu-ml/SageAttention/commit/d1a57a546c3d395b1ffcbeecc66d81db76f3b4b5)，本机构建有编译选项调整|[d827e6b][original]|
-|B|native-bf16|9|18 份 rank 记录均指向 [SageAttention 066c7a9](https://github.com/changwangss/SageAttention/commit/066c7a99ed1375de80b5d1f0b7169aeee03d14af)，扩展摘要见下表|[d827e6b][original] 和 [原生检查器 d223e0d](https://github.com/changwangss/SageAttention/commit/d223e0dc9ef2b16fe5c7f2dddc11d05cc703ee4a)|
-|C|e5m3|9|本地 precision_only.py|[d827e6b][original]|
-|D|pv-p512|1|本地 exact32.py，033、243 帧、Dynamic Max|[e347847][p512]|
-|E|P512 + P + V + Disable Q Smooth|0|待实现，旧 pv-no-q 使用 Group 16|—|
-|F|v-only-no-q|0|[0737c4a][f] 已跑内核测试，尚未生成视频|[0737c4a][f]|
-|其他|bf16|9|PyTorch cuDNN SDPA|[d827e6b][original]|
-|其他|hmt-pv、hmt-pv-no-q|18|本地 sage3_e5m3_quality.py 和 hadamard.py|[d827e6b][original]|
-|其他|pv、pv-no-q|4|本地 sage3_e5m3_quality.py，无 HMT|[d827e6b][original]|
+BF16 三项指 BF16 Exp、BF16 Row Sum 和 BF16 模拟 K64 累加。C–F 均关闭 QK HMT。D、E 的 P 使用 Group 512 Dynamic Max 融合内核，启用 rowbf 和 `num_stages=1`。C、F 的 P 保持 Group 16。
+
+|组别|Attention 配置|backend|已归档|能核实的运行代码|首次公开的复现代码|
+|---|---|---|---:|---|---|
+|A|Native SageV3|native|9|SageAttention 源码基线 [d1a57a5](https://github.com/thu-ml/SageAttention/commit/d1a57a546c3d395b1ffcbeecc66d81db76f3b4b5)，本机构建有编译选项调整|[d827e6b][original]|
+|B|Native SageV3 + BF16 三项|native-bf16|9|18 份 rank 记录均指向 [SageAttention 066c7a9](https://github.com/changwangss/SageAttention/commit/066c7a99ed1375de80b5d1f0b7169aeee03d14af)，扩展摘要见下表|[d827e6b][original] 和 [原生检查器 d223e0d](https://github.com/changwangss/SageAttention/commit/d223e0dc9ef2b16fe5c7f2dddc11d05cc703ee4a)|
+|C|NVFP4 E5M3 + BF16 三项|e5m3|9|本地 precision_only.py|[d827e6b][original]|
+|D|NVFP4 E5M3 + BF16 三项 + P512 + V|pv-p512|1|本地 exact32.py，033、243 帧、Dynamic Max|[e347847][p512]|
+|E|NVFP4 E5M3 + BF16 三项 + P512 + V + Disable Q Smooth|暂无独立 CLI|0|已验证 D 的内核关闭 Q Smooth 后的输出，尚未生成视频。旧 `pv-no-q` 使用 Group 16|[e347847][p512] 内核，设 `q_smooth=False`|
+|F|NVFP4 E5M3 + BF16 三项 + V + Disable Q Smooth|v-only-no-q|0|[0737c4a][f] 已跑内核测试，尚未生成视频|[0737c4a][f]|
+|其他|BF16 cuDNN SDPA|bf16|9|PyTorch cuDNN SDPA|[d827e6b][original]|
+|其他|NVFP4 E5M3 + BF16 三项 + HMT + P16 + V|hmt-pv、hmt-pv-no-q|18|本地 sage3_e5m3_quality.py 和 hadamard.py|[d827e6b][original]|
+|其他|NVFP4 E5M3 + BF16 三项 + P16 + V|pv、pv-no-q|4|本地 sage3_e5m3_quality.py，无 HMT|[d827e6b][original]|
 
 最初 58 条和后续 1 条动态版使用独立脚本生成。当时未在视频目录中记录本仓库的运行 HEAD，因此只列已知的源码版本、文件摘要和之后的复现提交。下面的 SHA-256 来自归档文件或随实验保存的清单。P512 Fixed Max 1.0 是报告中的额外对照，未计入 runs.csv。
 
