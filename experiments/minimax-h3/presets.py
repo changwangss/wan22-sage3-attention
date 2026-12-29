@@ -25,6 +25,11 @@ def v_only_plan():
             yield V_ONLY, case, frames
 
 
+def p512_plan():
+    for _, case, frames in v_only_plan():
+        yield P512, case, frames
+
+
 def p512_off_plan():
     for _, case, frames in v_only_plan():
         yield P512_OFF, case, frames

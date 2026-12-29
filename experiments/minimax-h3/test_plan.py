@@ -6,7 +6,7 @@ from provenance import snapshot, verified_source
 from pathlib import Path
 import unittest
 
-from presets import P512_OFF, p512_off_plan, E5M3, P512, V_ONLY, matrix, options, v_only_plan
+from presets import p512_plan, P512_OFF, p512_off_plan, E5M3, P512, V_ONLY, matrix, options, v_only_plan
 
 
 class PlanTest(unittest.TestCase):
@@ -24,6 +24,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual({r["seed"] for r in rows}, {"1101"})
 
     def test_p512(self):
+        self.assertEqual(set(p512_plan()), {(P512, i, n) for _, i, n in v_only_plan()})
         self.assertEqual([r for r in matrix() if r[0] == P512], [(P512, 33, 243)])
         self.assertEqual(options(P512), dict(options("pv"), pg=512, sync=True,
                                              fixed_max_p=None, fused=True, rowbf=True, num_stages=1))

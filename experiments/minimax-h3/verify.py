@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from provenance import verified_source
-from presets import P512_OFF, p512_off_plan, E5M3, P512, V_ONLY, matrix, options, v_only_plan
+from presets import p512_plan, P512_OFF, p512_off_plan, E5M3, P512, V_ONLY, matrix, options, v_only_plan
 
 
 def verify(path, backend, case, frames, recorded_name=None):
@@ -62,6 +62,6 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--backend", choices=[V_ONLY, P512_OFF])
+    parser.add_argument("--backend", choices=[P512, V_ONLY, P512_OFF])
     args = parser.parse_args()
-    collect(args.root, {V_ONLY: v_only_plan, P512_OFF: p512_off_plan}.get(args.backend, matrix))
+    collect(args.root, {P512: p512_plan, V_ONLY: v_only_plan, P512_OFF: p512_off_plan}.get(args.backend, matrix))

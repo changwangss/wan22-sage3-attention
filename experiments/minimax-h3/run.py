@@ -7,7 +7,7 @@ import sys
 import time
 
 from provenance import snapshot
-from presets import P512_OFF, p512_off_plan, MAIN, EXTRA, P512, V_ONLY, build, matrix, v_only_plan
+from presets import p512_plan, P512_OFF, p512_off_plan, MAIN, EXTRA, P512, V_ONLY, build, matrix, v_only_plan
 
 
 def config(base, frames, cache):
@@ -122,7 +122,7 @@ def main():
     p.add_argument("--runtime", type=Path)
     p.add_argument("--run", action="store_true")
     args = p.parse_args()
-    plan = {V_ONLY: v_only_plan, P512_OFF: p512_off_plan}.get(args.backend, matrix)
+    plan = {P512: p512_plan, V_ONLY: v_only_plan, P512_OFF: p512_off_plan}.get(args.backend, matrix)
     if not args.run and args.case is None and args.frames is None:
         for name, case, frames in plan():
             if args.backend and args.backend != name:
