@@ -1,0 +1,68 @@
+"""MiniMax-H3 attention settings. Model weights and prompt inputs are external."""
+from functools import partial
+from pathlib import Path
+import sys
+
+# These names are stable identifiers for the CSV and CLI.
+# E5M3 flags are HMT, P + global V, Q smoothing.
+E5M3 = {
+    "e5m3": (False, False, True),
+    "hmt-pv": (True, True, True),
+    "hmt-pv-no-q": (True, True, False),
+    "pv": (False, True, True),
+    "pv-no-q": (False, True, False),
+}
+MAIN = ("bf16", "native", "native-bf16", "e5m3", "hmt-pv", "hmt-pv-no-q")
+EXTRA = ("pv", "pv-no-q")
+
+
+def matrix():
+    for backend in MAIN + EXTRA:
+        for case in (31, 33, 50):
+            for frames in (124, 243, 362):
+                if backend in MAIN or (case == 33 and frames != 124):
+                    yield backend, case, frames
+
+
+def options(name):
+    hmt, pv, smooth = E5M3[name]
+    return dict(
+        group_size=16, qk_hadamard=hmt, q_smooth=smooth,
+        p_normalization=pv, value_smoothing=pv, value_smoothing_global=pv,
+        exp_mode="bf16", row_sum_dtype="bf16", row_sum_reduction="tile128",
+        row_sum_group_tiles=16, mma_accumulator="bf16-emulated-k64",
+    )
+
+
+def build(name, sage_repo=None, runtime=None):
+    if name == "bf16":
+        from torch.nn.attention import SDPBackend, sdpa_kernel
+        from torch.nn.functional import scaled_dot_product_attention
+
+        def cudnn(q, k, v):
+            with sdpa_kernel(SDPBackend.CUDNN_ATTENTION):
+                return scaled_dot_product_attention(q, k, v)
+
+        return cudnn, {"sdpa": "CUDNN_ATTENTION"}
+    if name == "native-bf16":
+        if not sage_repo or not runtime:
+            raise ValueError("Supply the SageAttention checkout and BF16 build target")
+        sys.path.insert(0, str(Path(sage_repo) / "sageattention3_blackwell/examples"))
+        from native_bf16_k64 import load_native
+        return load_native(runtime)
+    if name == "native":
+        import fp4attn_cuda
+        from sageattn3 import sageattn3_blackwell
+        if hasattr(fp4attn_cuda, "mma_accumulator"):
+            raise RuntimeError("Use the original Native build for the native baseline")
+        return sageattn3_blackwell, {"native_defaults": True}
+
+    from e5m3 import sageattn3_e5m3
+    settings = options(name)
+    hmt = settings.pop("qk_hadamard")
+    fn = partial(sageattn3_e5m3, **settings)
+    if hmt:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sc-rtx6000/src"))
+        from hadamard import sage3_with_hadamard
+        fn = partial(sage3_with_hadamard, fn)
+    return fn, options(name)

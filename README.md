@@ -8,6 +8,7 @@
 |---|---|
 | RTX 6000D | [四路视频、生成耗时、环境和 VBench 样本](experiments/rtx6000d/README.md) · [English](experiments/rtx6000d/README.en.md) |
 | RTX PRO 6000 Blackwell | [EXI recipe 源码和逐步复现](experiments/sc-rtx6000/README.md) |
+| RTX PRO 5000 72GB Blackwell | [MiniMax H3 · TP=2 · 58 条有声视频实验](experiments/minimax-h3/README.md) |
 
 ## 实验路线
 
