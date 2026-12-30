@@ -168,9 +168,9 @@ def _attention(
     rows = block * M + tl.arange(0, M)
     cols = tl.arange(0, N)
     dim = tl.arange(0, D)
-    # F only. Load the two contiguous K64 operands directly for QK and PV.
-    fast_v: tl.constexpr = D == 128 and VALUE_GLOBAL_MEAN and not P_NORMALIZATION and not Q_SMOOTH
-    if fast_v:
+    # C and F only. Load the two contiguous K64 operands directly for QK and PV.
+    fast_k64: tl.constexpr = D == 128 and not P_NORMALIZATION and (VALUE_GLOBAL_MEAN != Q_SMOOTH)
+    if fast_k64:
         half = tl.arange(0, 64)
         qp = Q + head * Q_PAD * D + rows[:, None] * D + half[None, :]
         q0 = tl.load(qp)
@@ -197,7 +197,7 @@ def _attention(
     # Traverse the same direction as Sage3's online softmax.
     for tile in range(tl.cdiv(K_LEN, N) - 1, -1, -1):
         offset = tile * N
-        if fast_v:
+        if fast_k64:
             k0 = tl.load(kp + offset * D)
             k1 = tl.load(kp + offset * D + 64)
             v0 = tl.load(vp + offset)
@@ -226,12 +226,12 @@ def _attention(
         if P_NORMALIZATION:
             mass = _tile_mass(p_bf16, M)
         else:
-            if fast_v:
+            if fast_k64:
                 mass = _tile_mass_bf16(probabilities, M)
             else:
                 mass = _tile_mass(probabilities, M)
             if VALUE_GLOBAL_MEAN:
-                if fast_v:
+                if fast_k64:
                     reconstructed = _tile_mass_bf16(p_bf16, M)
                 else:
                     reconstructed = _tile_mass(p_bf16, M)
@@ -246,7 +246,7 @@ def _attention(
             total = _rn(total + group)
             group = tl.full((M, 4), 0., tl.float32)
         # Only the inner PV dot is K64 rounded. Online tile merge stays FP32.
-        if fast_v:
+        if fast_k64:
             p0, p1 = tl.split(p_bf16.reshape(M, 2, 64).permute(0, 2, 1))
             update = _rn(tl.dot(p1, v1, _rn(tl.dot(p0, v0))))
         else:
@@ -437,7 +437,7 @@ def sageattn3_e5m3(
     kernel, stages = _attention, 2
     if pg == 512:
         kernel, m, warps, stages = _attention_p512, 32, 4, 1
-    elif dim == 128 and value_smoothing_global and not p_normalization and not q_smooth:
+    elif dim == 128 and not p_normalization and (value_smoothing_global != q_smooth):
         stages = 1
     kernel[(tr.cdiv(q_len, m), q.shape[0] * q.shape[1])](
         quantize_rows(q_input, group_size), quantize_rows(centered_k, group_size),
