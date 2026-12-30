@@ -10,13 +10,13 @@ from provenance import verified_source
 from presets import p512_plan, P512_OFF, p512_off_plan, E5M3, P512, V_ONLY, matrix, options, v_only_plan
 
 
-def verify(path, backend, case, frames, recorded_name=None):
+def verify(path, backend, case, frames, recorded_name=None, *, seed=1101):
     source = verified_source(path, required=backend == V_ONLY)
     for rank in range(2):
         data = json.loads((path / f"rank{rank}.json").read_text())
         if any(data.get(k) != source[k] for k in ("commit", "dirty")):
             raise ValueError(f"Rank source mismatch: {path} rank {rank}")
-        expected = dict(case=case, seed=1101, frames=frames, backend=recorded_name or backend,
+        expected = dict(case=case, seed=seed, frames=frames, backend=recorded_name or backend,
                         rank=rank, tp=2, calls=2600)
         if any(data[k] != v for k, v in expected.items()):
             raise ValueError(f"Rank mismatch: {path} rank {rank}")

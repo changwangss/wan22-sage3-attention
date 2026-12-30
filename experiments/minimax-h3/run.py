@@ -21,7 +21,7 @@ def config(base, frames, cache):
     return cfg
 
 
-def generate(args, prompt, cfg, out):
+def generate(args, prompt, cfg, out, *, seed=1101):
     import torch
 
     rank = int(os.environ["LOCAL_RANK"])
@@ -93,12 +93,12 @@ def generate(args, prompt, cfg, out):
     (out / f"recipe-{rank}.json").write_text(json.dumps(settings, indent=2))
     sys.argv = ["lightx2v.infer", "--model_cls", "minimax_h3", "--model-variant", "fl2av",
                 "--task", "t2av", "--model_path", str(args.model), "--config_json", str(path),
-                "--prompt", prompt, "--seed", "1101", "--save_result_path", str(video)]
+                "--prompt", prompt, "--seed", str(seed), "--save_result_path", str(video)]
     torch.cuda.reset_peak_memory_stats()
     start = time.monotonic()
     cli.main()
     torch.cuda.synchronize()
-    stats = dict(case=args.case, seed=1101, frames=args.frames, backend=args.backend,
+    stats = dict(case=args.case, seed=seed, frames=args.frames, backend=args.backend,
                  rank=rank, tp=2, calls=calls, seconds=time.monotonic()-start,
                  peak_allocated_gib=torch.cuda.max_memory_allocated()/2**30)
     if calls != 2600 or (rank == 0 and not video.is_file()):
